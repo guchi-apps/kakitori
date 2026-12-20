@@ -6,8 +6,9 @@ name: Claude Code Review (develop向けPR)
 # （00.check-user + 01.check-merge）にする。
 #
 # merge-policy は strict。下の risk-paths と共有側の内蔵分（.github/workflows/** など）に当たる PR は
-# 自動マージせず、人の確認に回す。iOS アプリは main へ入っても自動では配布されないが、
-# 署名・権限・最低 OS の変更は実機で確かめるまで影響が分からないため、develop の時点で止める。
+# 自動マージせず、人の確認に回す。main へ入った版は ios-testflight.yml が TestFlight の内部グループへ
+# 自動配布する（#44）。署名・権限・最低 OS の変更は、配布される前に develop の時点で止める
+# （実機で確かめるまで影響が分からないため）。
 concurrency:
   group: claude-review-develop-${{ github.event.pull_request.number }}
   cancel-in-progress: true
