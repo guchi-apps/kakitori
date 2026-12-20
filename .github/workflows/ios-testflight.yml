@@ -7,10 +7,12 @@ name: iOS TestFlight
 #   - .xcodeproj はコミットしないので、ランナーで xcodegen して作る
 #   - 版は version.json、名前と Bundle ID は ios/project.yml から読む
 #
-#   判定 → [署名なしアーカイブ → クラウド署名で書き出し → アップロード] → [処理待ち → 内部グループへ配布 → 印を付ける]
+#   判定 → [署名なしアーカイブ → 権限を付ける → クラウド署名で書き出し → 権限を確かめる → アップロード] → [処理待ち → 内部グループへ配布 → 印を付ける]
 #
 # アーカイブは署名せず、書き出しでクラウド署名する（App Store Connect API キー＋ -allowProvisioningUpdates）。
 # アーカイブから署名すると、使い捨てランナーが実行のたびに開発用証明書を作り、チームの上限に達する。
+# 署名の無いアーカイブには entitlements（App Group）が入らないので、書き出しの前にアドホック署名で持たせ、
+# 書き出した IPA に残っていなければアップロードしない（ios/scripts/entitlements.sh。#51）。
 # 署名済みの IPA は artifact に載せないため、書き出しとアップロードは同じジョブで行う。
 #
 # kakitori は private なので、macOS ランナーの時間は有料枠から引かれる。
@@ -127,6 +129,9 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD" \
             | tail -n 60
 
+      - name: App Group の権限を付ける（アドホック署名）
+        run: ios/scripts/entitlements.sh sign "$RUNNER_TEMP/$NAME.xcarchive" "$BUNDLE_ID"
+
       - name: エクスポート（IPA）
         run: |
           xcodebuild -exportArchive \
@@ -138,6 +143,9 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
           ls "$RUNNER_TEMP/export"
+
+      - name: IPA の権限を確かめる（本体とキーボード拡張の App Group）
+        run: ios/scripts/entitlements.sh verify "$(ls "$RUNNER_TEMP"/export/*.ipa | head -n 1)" "$BUNDLE_ID"
 
       - name: アップロード（App Store Connect）
         run: |
