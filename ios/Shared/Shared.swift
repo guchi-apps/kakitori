@@ -10,6 +10,21 @@ enum AppGroup {
     static var defaults: UserDefaults? { UserDefaults(suiteName: id) }
 }
 
+/// キーボードの話すボタンの使い方。本体アプリで選び、キーボードが読む
+enum TalkMode: String {
+    /// タップで開始し、もう一度タップで停止する
+    case tap
+    /// 押している間だけ録音する
+    case hold
+
+    private static let key = "talkMode"
+
+    static var current: TalkMode {
+        get { AppGroup.defaults?.string(forKey: key).flatMap(TalkMode.init) ?? .tap }
+        set { AppGroup.defaults?.set(newValue.rawValue, forKey: key) }
+    }
+}
+
 /// 両プロセスから書き込める共有ログ（最新80行）
 enum SharedLog {
     private static let key = "log"
