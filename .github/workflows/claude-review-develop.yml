@@ -1,0 +1,43 @@
+name: Claude Code Review (develop向けPR)
+
+# develop 向け PR の機械的なリスク判定・Claude によるレビュー・自動マージ（#39）。
+# **本体は guchi-apps/issue-deck の reusable-claude-review-develop.yml で、ここは薄い caller。**
+# このファイルが無いと、共有の issue-labels が develop 向け PR をすべて「ユーザーのマージが必要」
+# （00.check-user + 01.check-merge）にする。
+#
+# merge-policy は strict。下の risk-paths と共有側の内蔵分（.github/workflows/** など）に当たる PR は
+# 自動マージせず、人の確認に回す。iOS アプリは main へ入っても自動では配布されないが、
+# 署名・権限・最低 OS の変更は実機で確かめるまで影響が分からないため、develop の時点で止める。
+concurrency:
+  group: claude-review-develop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - develop
+
+jobs:
+  review:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-review-develop.yml@workflows/v60
+    with:
+      risk-paths: |
+        \.entitlements$ :: 署名の権限（App Group など）の変更 (**/*.entitlements)
+        ^ios/project\.yml$ :: Bundle ID・最低 OS・Capability など XcodeGen 設定の変更 (ios/project.yml)
+        (^|/)Info\.plist$ :: 権限の利用目的・拡張の設定の変更 (**/Info.plist)
+        ^version\.json$ :: 版番号の変更 (version.json)
+      merge-policy: strict
+      # npm の依存を持たない
+      dependency-check: none
+      lock-files: ""
+      prompts-ref: workflows/v60
+      review-file-threshold: "5"
+      review-line-threshold: "200"
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write

@@ -5,15 +5,18 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## ブランチ・PR
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
+- develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR や AI レビューで要確認になった PR は、人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる
 - `main` へのマージでは何も配布されない。iPhone へ届くのは、Mac mini で `ios/scripts/install-on-iphone.sh` を実行したとき
 - TestFlight での配布は別途（#3）
 
 ## リリース
 
-1. IssueDeck の公開画面で「本番公開を開始」→ 候補の作成・検証 → 公開準備（`version.json` の版を上げる）→ 本番反映（main へマージ）。caller は `.github/workflows/release-develop-to-main.yml`（`workflow_dispatch` のみ）
+新方式の公開フロー（`release/<番号>`、issue-deck#5712）。公開画面で kakitori を新方式へ切り替える（issue-deck#6426 の本番反映後。#30）までは、画面に出る旧方式（候補の作成→検証→公開準備→本番反映。caller は `.github/workflows/release-develop-to-main.yml`）で公開する。
+
+1. IssueDeck の公開画面で「公開する」を押す → リリースブランチの作成・点検 → 版上げ（`.github/workflows/release-flow-version.yml` が `version.json` を書き換える）→ 本番反映（main へマージ）
 2. Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない
-3. iPhone で確かめ、IssueDeck の画面で稼働確認を記録する（配布の workflow が無いので自動では判定されない）
-- 版の起点は `main` の `version.json`。無いと公開準備は失敗する（caller の `bump-command` が止める）。初回だけ、`version.json` だけを足す PR を `main` へマージしてから候補を作り直す
+3. iPhone で確かめ、IssueDeck の画面の稼働確認に答える（配布の workflow が無いので自動では判定されない）
+- 版の起点は `main` の `version.json`。無いと版上げは失敗する（caller の `bump-command` が止める）。`bump-command` は2つの caller で同じにする
 - 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
 - エージェントはリリースしない（実機の確認が要るため）
 
@@ -33,9 +36,17 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
-- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、キーボードの追加手順、ログ表示。録音はしない
-- `ios/Shared/` — 両方で使う App Group と共有ログ
+  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、認識モデルのダウンロード、キーボードの追加手順、ログ表示。録音はしない
+- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
+
+## 音声認識は端末内だけ
+
+- 文字起こしは `SpeechAnalyzer` + `SpeechTranscriber`。`SFSpeechRecognizer` の認識タスクや `DictationTranscriber` は、音声が端末の外へ出る経路になりうるので使わない（`check-project.py` が落とす）。使えないときは理由を出して止め、別の認識方式へ切り替えない
+- 認識モデルのダウンロードは本体アプリだけで行う。キーボード拡張は `assetInstallationRequest` を呼ばない
+- 最低 OS は iOS 26.0
+- キーボード拡張で SpeechAnalyzer が動くこと・メモリ上限内で 1 分程度録音できることは実機で未確認（#8）
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
 
@@ -48,7 +59,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - Linux（サブPC）では `xcodebuild` も署名も実機確認もできない。**ビルドの成功や実機での動作を装わない。** PR には「ビルドしていない」「実機で確認していない」と事実のまま書く
 - Mac mini でのビルドは、出力先（`-derivedDataPath`）を iCloud Drive の外に置く。中に置くと codesign が `resource fork, Finder information, or similar detritus not allowed` で失敗する
-- SSH 越しの `xcodebuild` からは Xcode でサインインしたアカウントが見えない（`-allowProvisioningUpdates` でも `No Accounts`）。署名プロファイルは Mac mini の画面の Xcode で一度ビルドして作る。Capability（App Group など）を変えたら作り直す。SSH では先に `security unlock-keychain` が要る
+- SSH 越しでも、先に `security unlock-keychain ~/Library/Keychains/login.keychain-db` でキーチェーンを開ければ、`xcodebuild -allowProvisioningUpdates` が Xcode のアカウントで署名プロファイル（App ID・App Group の登録を含む）を作れる（12/20 に確認）。開けていないと `No Accounts` になる。Bundle ID や Capability を変えたときもこれで作り直せる
 - Team ID と Bundle ID の接頭辞は `ios/project.yml` の `DEVELOPMENT_TEAM` / `BUNDLE_PREFIX`
 
 ## 秘密情報

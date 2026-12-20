@@ -5,11 +5,12 @@
 #
 #   ios/scripts/install-on-iphone.sh [<iPhoneのデバイスID>]
 #   KAKITORI_REF=v0.1.0 ios/scripts/install-on-iphone.sh     # 版を指定するとき（タグ・ブランチ・SHA）
+#   ブランチ名は origin の同名ブランチの先頭を使う（手元の古いローカルブランチは使わない）。
 #
 # 作業ツリーには触らない。指定の版を一時ディレクトリへ git worktree で取り出してビルドする。
 #
-# 前提: Mac mini の画面の Xcode で一度ビルドして署名プロファイルを作ってあること（#3）。
-# SSH 越しの xcodebuild からは Xcode のアカウントが見えず、プロファイルを新しく作れない。
+# 署名: 署名プロファイルが無ければ -allowProvisioningUpdates で Xcode が作る（App ID・App Group の登録を含む）。
+# SSH ではキーチェーンがロックされていると Xcode のアカウントが見えず No Accounts になるので、先に解除する（下で行う）。
 set -euo pipefail
 
 die() {
@@ -100,7 +101,15 @@ esac
 cd "$(git rev-parse --show-toplevel)"
 
 REF="${KAKITORI_REF:-origin/main}"
-git fetch --quiet --tags origin main || die "origin から main を取得できませんでした"
+git fetch --quiet --prune --tags origin || die "origin から取得できませんでした"
+# ブランチ名のままだと手元の古いローカルブランチに解決するので、origin 側に読み替える（同名のタグはタグを優先）。
+if [ "$REF" != "HEAD" ] && ! git show-ref --verify --quiet "refs/tags/$REF"; then
+  if git show-ref --verify --quiet "refs/remotes/origin/$REF"; then
+    REF="origin/$REF"
+  elif git show-ref --verify --quiet "refs/heads/$REF"; then
+    echo "注意: ブランチ '$REF' は origin に無いため、手元のローカルブランチを使います" >&2
+  fi
+fi
 SHA="$(git rev-parse --verify --quiet "${REF}^{commit}")" || die "版 '$REF' が見つかりません"
 SHORT="$(git rev-parse --short "$SHA")"
 
@@ -146,10 +155,11 @@ if ! xcodebuild \
   -configuration Debug \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$WORK/DerivedData" \
+  -allowProvisioningUpdates \
   MARKETING_VERSION="$VERSION" \
   build >"$LOG" 2>&1; then
   tail -n 30 "$LOG" >&2
-  die "ビルドに失敗しました。署名で止まったときは、Mac mini の画面の Xcode で一度ビルドしてプロファイルを作ってください"
+  die "ビルドに失敗しました。署名で止まったときは、Xcode に Apple アカウントでサインインしているか確認してください"
 fi
 
 APP_PATH="$WORK/DerivedData/Build/Products/Debug-iphoneos/$NAME.app"

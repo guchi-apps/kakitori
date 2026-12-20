@@ -1,7 +1,7 @@
 name: Kakitori
 options:
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "26.0"
 settings:
   base:
     # ↓ セットアップ時に sed で書き換える

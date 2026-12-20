@@ -28,8 +28,6 @@ on:
       - main
   issues:
     types: [opened, edited, closed]
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch: {}
 
 jobs:
