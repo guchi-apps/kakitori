@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Mac mini 用。公開済みの版（既定は origin/main の先頭）を署名付きで実機向けにビルドし、iPhone に入れて起動する。
-# main へのマージ・タグは IssueDeck の画面（候補の作成→検証→公開準備→本番反映）が行う。このスクリプトは
+# main へのマージは IssueDeck の画面が行う。このスクリプトは
 # git の状態を何も変えない（PR・マージ・タグ・push をしない）。
 #
 #   ios/scripts/install-on-iphone.sh [<iPhoneのデバイスID>]
-#   KAKITORI_REF=v0.1.0 ios/scripts/install-on-iphone.sh     # 版を指定するとき（タグ・ブランチ・SHA）
+#   KAKITORI_REF=<SHA> ios/scripts/install-on-iphone.sh      # 過去の版を入れ直すとき（SHA・ブランチ）
+#
+#   公開しても v<版> のタグは付かないので、版はコミットの SHA で指定する。版ごとの SHA は次で調べる。
+#     git log origin/main --first-parent --format='%h %cs %s' -- version.json
 #   ブランチ名は origin の同名ブランチの先頭を使う（手元の古いローカルブランチは使わない）。
 #
 # 作業ツリーには触らない。指定の版を一時ディレクトリへ git worktree で取り出してビルドする。

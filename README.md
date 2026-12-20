@@ -9,6 +9,8 @@
 - 音声認識は端末内（Apple の音声認識）で行い、認識結果を Claude API で整える（フィラーの削除、句読点、言い直しの反映）
 - 自分用。App Store には出さず、TestFlight で配布する
 
+整形に使うモデルとプロンプトは [`eval/README.md`](eval/README.md) で決めた（Claude Opus 5.5）。
+
 ## 現状
 
 検証用コード（PoC）を `ios/` に置いてある。実機で、キーボード内の見えない `WKWebView` で `getUserMedia` を使って録音し、端末内で文字起こしして入力するところまで確かめた。結果と経緯は [`ios/POC-RESULTS.md`](ios/POC-RESULTS.md) にある。
