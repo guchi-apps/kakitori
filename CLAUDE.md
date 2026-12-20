@@ -6,16 +6,16 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
 - develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR や AI レビューで要確認になった PR は、人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる
-- `main` へのマージでは何も配布されない。iPhone へ届くのは、Mac mini で `ios/scripts/install-on-iphone.sh` を実行したとき
-- TestFlight での配布は別途（#3）
+- `main` へ入ると `.github/workflows/ios-testflight.yml` が GitHub の macOS ランナーでビルドし、TestFlight の内部テストグループへ配布する（iPhone は TestFlight の自動アップデートで入れ替わる）。初期設定（App Store Connect へのアプリ登録・内部グループ）は #3。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh`
+- アプリアイコン（`ios/App/Assets.xcassets`）は仮のもの。TestFlight へ上げるのに要るので消さない
 
 ## リリース
 
 新方式の公開フロー（`release/<番号>`、issue-deck#5712）。公開画面で kakitori を新方式へ切り替える（issue-deck#6426 の本番反映後。#30）までは、画面に出る旧方式（候補の作成→検証→公開準備→本番反映。caller は `.github/workflows/release-develop-to-main.yml`）で公開する。
 
 1. IssueDeck の公開画面で「公開する」を押す → リリースブランチの作成・点検 → 版上げ（`.github/workflows/release-flow-version.yml` が `version.json` を書き換える）→ 本番反映（main へマージ）
-2. Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない。公開しても `v<版>` のタグは付かないので、過去の版は SHA で指定する（`git log origin/main --first-parent --format='%h %cs %s' -- version.json`）
-3. iPhone で確かめ、IssueDeck の画面の稼働確認に答える（配布の workflow が無いので自動では判定されない）
+2. TestFlight の配布（`ios-testflight.yml`）を待つか、Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない。公開しても `v<版>` のタグは付かないので、過去の版は SHA で指定する（`git log origin/main --first-parent --format='%h %cs %s' -- version.json`）
+3. iPhone で確かめ、IssueDeck の画面の稼働確認に答える（`deploy.yml` が無いので自動では判定されない）
 - 版の起点は `main` の `version.json`。無いと版上げは失敗する（caller の `bump-command` が止める）。`bump-command` は2つの caller で同じにする
 - 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
 - エージェントはリリースしない（実機の確認が要るため）
