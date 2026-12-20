@@ -104,7 +104,7 @@ jobs:
       - name: 前提の確認（API キー）
         run: |
           for k in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
-            [ -n "${!k}" ] || { echo "::error::$k が未登録です（組織シークレットが kakitori から使えるか確認）"; exit 1; }
+            [ -n "${!k}" ] || { echo "::error::$k が未登録です（guchi-apps/kakitori のリポジトリシークレットに ASC_KEY_ID・ASC_ISSUER_ID・ASC_KEY_P8 があるか確認: Settings > Secrets and variables > Actions）"; exit 1; }
           done
           xcodebuild -version
           KEY_DIR="$RUNNER_TEMP/asc"; mkdir -p "$KEY_DIR" ~/.appstoreconnect/private_keys
