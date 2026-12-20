@@ -5,10 +5,13 @@ name: Claude Code Review (develop向けPR)
 # このファイルが無いと、共有の issue-labels が develop 向け PR をすべて「ユーザーのマージが必要」
 # （00.check-user + 01.check-merge）にする。
 #
-# merge-policy は strict。下の risk-paths と共有側の内蔵分（.github/workflows/** など）に当たる PR は
-# 自動マージせず、人の確認に回す。main へ入った版は ios-testflight.yml が TestFlight の内部グループへ
-# 自動配布する（#44）。署名・権限・最低 OS の変更は、配布される前に develop の時点で止める
-# （実機で確かめるまで影響が分からないため）。
+# merge-policy は relaxed（共有側の既定。guchi-apps のほかのリポジトリと同じ。#63）。
+# 下の risk-paths と共有側の内蔵分（.github/workflows/** など）に当たっても、それだけでは止めず、
+# Claude のレビューを必ず走らせる理由として使う。レビューが要確認・要修正と判定した PR と
+# .shared-context/ の混入は、relaxed でも人の確認に回る。
+# main へ入った版は ios-testflight.yml が TestFlight の内部グループへ自動配布する（#44）が、
+# main へ入るのは IssueDeck の公開画面で人が公開したときだけなので、署名・権限・
+# 最低 OS の変更もそこで止められる。#40 では strict にしていた。
 concurrency:
   group: claude-review-develop-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -30,7 +33,7 @@ jobs:
         ^version\.json$ :: 版番号の変更 (version.json)
         ^ios/scripts/(ExportOptions\.plist|entitlements\.sh)$ :: 配布の署名設定の変更 (ios/scripts/ExportOptions.plist・entitlements.sh)
         ^ios/scripts/asc-api\.mjs$ :: TestFlight の配布先の割当ての変更 (ios/scripts/asc-api.mjs)
-      merge-policy: strict
+      merge-policy: relaxed
       # npm の依存を持たない
       dependency-check: none
       lock-files: ""
