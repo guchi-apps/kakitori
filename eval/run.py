@@ -2,7 +2,9 @@
 """整形プロンプトとモデルの評価。標準ライブラリだけで動く。
 
   python3 eval/run.py --dry-run          # API を呼ばず、件数と費用の見積もりを出す
-  ANTHROPIC_API_KEY=... python3 eval/run.py
+  ANTHROPIC_API_KEY=... python3 eval/run.py --models opus haiku
+  OPENAI_API_KEY=...    python3 eval/run.py --models luna terra
+  python3 eval/run.py --models luna-codex terra-codex --repeat 1   # ChatGPT のサブスク枠（Codex CLI）
 
 アプリ（#7）は Swift に公式 SDK が無く Messages API を直接呼ぶので、ここも同じ形の HTTP で呼ぶ。
 キーは環境変数から読むだけで、出力にもファイルにも書かない。
@@ -15,25 +17,40 @@ import math
 import os
 import pathlib
 import statistics
+import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 import urllib.error
 import urllib.request
 
 EVAL = pathlib.Path(__file__).resolve().parent
-URL = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages"
+# 提供元ごとの (キーの環境変数, 接続先の環境変数, 既定の接続先, パス)
+PROVIDERS = {
+    "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "https://api.anthropic.com", "/v1/messages"),
+    "openai": ("OPENAI_API_KEY", "OPENAI_BASE_URL", "https://api.openai.com", "/v1/responses"),
+}
 PROMPTS = ["rules", "rules-examples"]
 
 # 価格は 100 万トークンあたりの USD（入力, 出力）。Haiku 5.5 は 10 万トークンまでの価格。
-# Opus 5.5 は thinking を切れないので effort だけを下げる。
+# Opus 5.5 は thinking を切れないので effort だけを下げる。OpenAI の 2 つは推論なし（none）。
 MODELS = {
-    "opus": {"price": (4.0, 20.0),
+    "opus": {"provider": "anthropic", "price": (4.0, 20.0),
              "params": {"model": "claude-opus-5-5", "output_config": {"effort": "low"}}},
-    "haiku": {"price": (0.10, 0.50),
+    "haiku": {"provider": "anthropic", "price": (0.10, 0.50),
               "params": {"model": "claude-haiku-5-5", "output_config": {"effort": "low"},
                          "thinking": {"type": "disabled"}}},
+    "luna": {"provider": "openai", "price": (0.10, 0.50),
+             "params": {"model": "gpt-6-luna", "reasoning": {"effort": "none"}}},
+    "terra": {"provider": "openai", "price": (1.0, 5.0),
+              "params": {"model": "gpt-6.1-terra", "reasoning": {"effort": "none"}}},
 }
+# ChatGPT にログイン済みの Codex CLI で呼ぶ。API キーは要らず、サブスクの利用枠を使う。
+# 比べられるのは出力の品質だけ（応答時間は CLI の起動込みで、推論の最低は low）。費用は出ない。
+for name in ("luna", "terra"):
+    MODELS[f"{name}-codex"] = {"provider": "codex", "price": (0.0, 0.0), "params": {
+        "model": MODELS[name]["params"]["model"], "reasoning": {"effort": "low"}}}
 MAX_TOKENS = 1024
 
 
@@ -43,13 +60,64 @@ def load_cases():
 
 
 def request_body(model, system, text):
-    return {**MODELS[model]["params"], "max_tokens": MAX_TOKENS, "system": system,
-            "messages": [{"role": "user", "content": f"<transcript>{text}</transcript>"}]}
+    params = MODELS[model]["params"]
+    messages = [{"role": "user", "content": f"<transcript>{text}</transcript>"}]
+    if MODELS[model]["provider"] == "openai":
+        return {**params, "max_output_tokens": MAX_TOKENS, "instructions": system,
+                "input": messages, "store": False}
+    return {**params, "max_tokens": MAX_TOKENS, "system": system, "messages": messages}
 
 
-def call(body, key):
-    request = urllib.request.Request(URL, data=json.dumps(body).encode(), headers={
-        "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"})
+def parse(provider, data):
+    """応答から (本文, stop_reason) を取り出す。stop_reason は Claude の呼び方に揃える。"""
+    if provider == "anthropic":
+        return "".join(b["text"] for b in data["content"] if b["type"] == "text").strip(), data["stop_reason"]
+    parts = [p for item in data["output"] if item["type"] == "message" for p in item["content"]]
+    text = "".join(p["text"] for p in parts if p["type"] == "output_text").strip()
+    if any(p["type"] == "refusal" for p in parts):
+        return text, "refusal"
+    if data["status"] == "completed":
+        return text, "end_turn"
+    return text, (data.get("incomplete_details") or {}).get("reason") or data["status"]
+
+
+def call_codex(model, prompt, text):
+    """プロンプトは Codex の指示文を置き換えて渡す。空のディレクトリで動かし、設定や道具は読ませない。"""
+    params = MODELS[model]["params"]
+    command = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+               "--skip-git-repo-check", "--sandbox", "read-only", "-m", params["model"],
+               "-c", f'model_reasoning_effort="{params["reasoning"]["effort"]}"',
+               "-c", f"model_instructions_file={json.dumps(str(EVAL / 'prompts' / f'{prompt}.txt'))}",
+               "-c", "project_doc_max_bytes=0", "-c", "features.apps=false", "--disable", "shell_tool", "-"]
+    env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
+    with tempfile.TemporaryDirectory() as empty:
+        start = time.monotonic()
+        done = subprocess.run(command, input=f"<transcript>{text}</transcript>", cwd=empty, env=env,
+                              capture_output=True, text=True, timeout=180)
+        seconds = time.monotonic() - start
+    events = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
+    turn = next((e for e in events if e["type"] == "turn.completed"), None)
+    if done.returncode != 0 or turn is None:
+        sys.exit(f"codex exec が失敗しました: {(done.stdout + done.stderr)[-800:]}")
+    items = [e["item"] for e in events if e["type"] == "item.completed"]
+    messages = [i["text"] for i in items if i["type"] == "agent_message"]
+    others = [i["type"] for i in items if i["type"] not in ("agent_message", "reasoning", "error")]
+    output = messages[-1].strip() if messages else ""
+    return output, "tool_use" if others else "end_turn", turn["usage"], seconds
+
+
+def endpoint(provider):
+    key_name, base_name, base, path = PROVIDERS[provider]
+    key = os.environ.get(key_name)
+    if not key:
+        sys.exit(f"{key_name} がありません")
+    auth = ({"authorization": f"Bearer {key}"} if provider == "openai"
+            else {"x-api-key": key, "anthropic-version": "2023-06-01"})
+    return os.environ.get(base_name, base).rstrip("/") + path, {**auth, "content-type": "application/json"}
+
+
+def call(body, url, headers):
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
     for attempt in range(4):
         start = time.monotonic()
         try:
@@ -57,7 +125,7 @@ def call(body, key):
                 data = json.load(response)
             return data, time.monotonic() - start
         except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 529) or attempt == 3:
+            if error.code not in (429, 500, 503, 529) or attempt == 3:
                 sys.exit(f"API エラー {error.code}: {error.read().decode(errors='replace')[:500]}")
             time.sleep(2 ** attempt * 2)
 
@@ -94,9 +162,13 @@ def summarize(rows):
         rate = lambda k: f"{sum(r[k] for r in group)}/{n}"
         seconds = [r["seconds"] for r in group]
         cost = statistics.mean(r["cost"] for r in group)
-        lines.append(f"| {MODELS[model]['params']['model']} | {prompt} | {rate('exact')} | {rate('loose')} "
+        name = MODELS[model]["params"]["model"]
+        money = f"| {cost:.6f} | {cost * 1000:.3f} |"
+        if MODELS[model]["provider"] == "codex":
+            name, money = f"{name}（Codex・サブスク枠）", "| - | - |"
+        lines.append(f"| {name} | {prompt} | {rate('exact')} | {rate('loose')} "
                      f"| {rate('checks')} | {statistics.median(seconds):.2f} 秒 | {percentile(seconds, 0.95):.2f} 秒 "
-                     f"| {cost:.6f} | {cost * 1000:.3f} |")
+                     f"{money}")
     return "\n".join(lines)
 
 
@@ -120,7 +192,7 @@ def differences(rows, cases):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS))
+    parser.add_argument("--models", nargs="+", default=["opus", "haiku"], choices=list(MODELS))
     parser.add_argument("--prompts", nargs="+", default=PROMPTS, choices=PROMPTS)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--dry-run", action="store_true")
@@ -143,21 +215,24 @@ def main():
         print(f"費用の見込み ${expected:.2f}（上限 ${limit:.2f}）")
         return
 
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        sys.exit("ANTHROPIC_API_KEY がありません")
+    endpoints = {m: endpoint(MODELS[m]["provider"]) for m in args.models  # キーの不足はここで止める
+                 if MODELS[m]["provider"] != "codex"}
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     args.out.mkdir(parents=True, exist_ok=True)
     raw = args.out / f"{stamp}.jsonl"
     rows = []
     with raw.open("w", encoding="utf-8") as file:
         for number, (model, prompt, case, repeat) in enumerate(plan, 1):
-            data, seconds = call(request_body(model, systems[prompt], case["input"]), key)
-            output = "".join(b["text"] for b in data["content"] if b["type"] == "text").strip()
-            usage = data["usage"]
+            provider = MODELS[model]["provider"]
+            if provider == "codex":
+                output, stop_reason, usage, seconds = call_codex(model, prompt, case["input"])
+            else:
+                data, seconds = call(request_body(model, systems[prompt], case["input"]), *endpoints[model])
+                output, stop_reason = parse(provider, data)
+                usage = data["usage"]
             price_in, price_out = MODELS[model]["price"]
             row = {"id": case["id"], "model": model, "prompt": prompt, "repeat": repeat,
-                   "output": output, "seconds": round(seconds, 3), "stop_reason": data["stop_reason"],
+                   "output": output, "seconds": round(seconds, 3), "stop_reason": stop_reason,
                    "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
                    "cost": (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out) / 1e6,
                    **grade(case, output)}

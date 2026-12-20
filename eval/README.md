@@ -39,6 +39,27 @@
 
 価格（100 万トークンあたり、入力 / 出力）は Opus 5.5 が $4 / $20、Haiku 5.5 が $0.10 / $0.50（10 万トークンまで）。
 
+## OpenAI のモデル（品質だけの参考値）
+
+2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
+
+| モデル | プロンプト | 完全一致 | 句読点を除いて一致 | 必須・禁止語 |
+|---|---|---|---|---|
+| `gpt-6-luna` | rules | 24/29 | 29/29 | 29/29 |
+| `gpt-6-luna` | rules-examples | 25/29 | 28/29 | 28/29 |
+| `gpt-6.1-terra` | rules | 27/29 | 28/29 | 28/29 |
+| `gpt-6.1-terra` | rules-examples | 27/29 | 28/29 | 28/29 |
+
+出力は [`results/20261220-1449.md`](results/20261220-1449.md)。
+
+- **品質は Opus 5.5 と同じ程度に見える。** とくに `gpt-6-luna` は API 価格が Haiku 5.5 と同じ（$0.10 / $0.50）
+- **採用はまだ Opus 5.5 のまま。** アプリはサブスクの枠を使えず API を呼ぶので、次の点が測れていない
+  - 応答時間。Codex 経由は中央値 2.9〜3.0 秒だが CLI の起動込みで、API の参考にならない
+  - API で使う設定（推論 `none`）での品質。今回は `low`
+  - 費用。Codex は自分の指示文を足すので、1 回の入力が約 8,800 トークンになる
+  - 回数が 1 回だけなので、揺れは分からない
+- `gpt-6-luna` を採るか決めるには、OpenAI の API キーで `python3 eval/run.py --models luna`（348 リクエストの半分。費用は数セント）
+
 ## #7 へ引き継ぐこと
 
 リクエストの形:
@@ -72,11 +93,13 @@
 
 ## 実行のしかた
 
-依存は Python 3 だけ。**API を呼ぶと費用がかかる**ので、先に見積もりを出す。
+依存は Python 3 だけ（サブスク枠で呼ぶときは Codex CLI も）。**API を呼ぶと費用がかかる**ので、先に見積もりを出す。
 
 ```bash
 python3 eval/run.py --dry-run
 read -rs K && ANTHROPIC_API_KEY=$K python3 eval/run.py; unset K
 ```
 
-`--models`・`--prompts`・`--repeat` で絞れる。結果は `eval/results/` に日時の名前で残る。
+OpenAI は `OPENAI_API_KEY` で `--models luna terra`。ChatGPT のサブスク枠で品質だけ見るなら `--models luna-codex terra-codex --repeat 1`（Codex CLI のログインが要る）。
+
+`--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Claude の 2 つ）。結果は `eval/results/` に日時の名前で残る。
