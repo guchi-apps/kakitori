@@ -29,11 +29,8 @@ final class KeyboardViewController: UIInputViewController {
 
     // 録音と文字起こし
     private let webCapture = WebAudioCapture()
-    private let webRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "ja-JP"))
-    private var webRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var webTask: SFSpeechRecognitionTask?
-    /// 前の録音の認識結果が、次の録音に混ざらないようにする番号
-    private var sessionID = 0
+    /// 録音中の文字起こし。コールバックは自分がこれと同じときだけ受け付け、前の録音の結果が混ざらないようにする
+    private var transcriber: Transcriber?
     private var partialText = ""
     private var webSamples = 0
     private var webPeakRMS: Float = 0
@@ -117,26 +114,18 @@ final class KeyboardViewController: UIInputViewController {
     private func startRecording() {
         guard hasFullAccess else { return finishSession(notice: "フルアクセスをオンにしてください") }
         guard webCapture.isReady else { return finishSession(notice: "準備中です。少し待ってください") }
-        guard let recognizer = webRecognizer, recognizer.isAvailable,
-              SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            return finishSession(notice: "音声認識が使えません。kakitori アプリで権限を確認してください")
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            return finishSession(notice: "音声認識の許可がありません。kakitori アプリで許可してください")
         }
         SharedLog.add("web", "録音開始 mic権限=\(AVAudioApplication.shared.recordPermission == .granted)")
 
-        sessionID += 1
-        let id = sessionID
         partialText = ""
         webSamples = 0
         webPeakRMS = 0
         webStartedAt = Date()
         notice = nil
 
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        webRequest = request
-        webTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            DispatchQueue.main.async { self?.handleWebResult(result, error: error, session: id) }
-        }
+        startTranscriber()
 
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
@@ -160,13 +149,7 @@ final class KeyboardViewController: UIInputViewController {
         guard frames > 0 else { return }
         webSamples += Int(frames)
         webPeakRMS = max(webPeakRMS, rms)
-        guard let request = webRequest,
-              let buffer = AVAudioPCMBuffer(pcmFormat: webFormat, frameCapacity: frames) else { return }
-        buffer.frameLength = frames
-        data.withUnsafeBytes { raw in
-            buffer.int16ChannelData![0].update(from: raw.bindMemory(to: Int16.self).baseAddress!, count: Int(frames))
-        }
-        request.append(buffer)
+        transcriber?.append(data)
     }
 
     private func webCaptureEnded(_ reason: String) {
@@ -182,7 +165,7 @@ final class KeyboardViewController: UIInputViewController {
             }
         case .recording:
             phase = .finalizing
-            webRequest?.endAudio()
+            transcriber?.finish()
             // 確定結果が返ってこないときは、途中結果を入力して終える
             finalizeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -198,20 +181,30 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - 文字起こし
 
-    private func handleWebResult(_ result: SFSpeechRecognitionResult?, error: Error?, session: Int) {
-        guard session == sessionID, webTask != nil else { return }
-        if let result {
-            let text = result.bestTranscription.formattedString
-            if result.isFinal {
-                commit(text)
-            } else {
-                partialText = text
-                render()
-            }
-        } else if let error {
-            SharedLog.add("web", "音声認識エラー: \(error.localizedDescription)")
-            commit(partialText)
+    private func startTranscriber() {
+        let transcriber = Transcriber(sourceFormat: webFormat)
+        transcriber.onText = { [weak self, weak transcriber] text in
+            guard let self, self.transcriber === transcriber else { return }
+            self.partialText = text
+            self.render()
         }
+        transcriber.onFinished = { [weak self, weak transcriber] text in
+            guard let self, self.transcriber === transcriber else { return }
+            self.commit(text)
+        }
+        transcriber.onFailed = { [weak self, weak transcriber] error in
+            guard let self, self.transcriber === transcriber else { return }
+            SharedLog.add("web", "音声認識エラー: \(error)")
+            // 途中まで認識できていれば入力する。何も無ければ理由を出して止める
+            if self.partialText.isEmpty {
+                let notice = (error as? Transcriber.Failure)?.notice ?? "音声認識でエラーが起きました"
+                self.finishSession(notice: notice)
+            } else {
+                self.commit(self.partialText)
+            }
+        }
+        self.transcriber = transcriber
+        transcriber.start()
     }
 
     /// 確定した文を入力欄へ入れて、録音を終える
@@ -230,9 +223,8 @@ final class KeyboardViewController: UIInputViewController {
     private func finishSession(notice: String?) {
         finalizeTimer?.invalidate()
         finalizeTimer = nil
-        webTask?.cancel()
-        webTask = nil
-        webRequest = nil
+        transcriber?.cancel()
+        transcriber = nil
         partialText = ""
         phase = .idle
         self.notice = notice

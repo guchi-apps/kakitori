@@ -33,9 +33,17 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
-- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、キーボードの追加手順、ログ表示。録音はしない
-- `ios/Shared/` — 両方で使う App Group と共有ログ
+  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、認識モデルのダウンロード、キーボードの追加手順、ログ表示。録音はしない
+- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
+
+## 音声認識は端末内だけ
+
+- 文字起こしは `SpeechAnalyzer` + `SpeechTranscriber`。`SFSpeechRecognizer` の認識タスクや `DictationTranscriber` は、音声が端末の外へ出る経路になりうるので使わない（`check-project.py` が落とす）。使えないときは理由を出して止め、別の認識方式へ切り替えない
+- 認識モデルのダウンロードは本体アプリだけで行う。キーボード拡張は `assetInstallationRequest` を呼ばない
+- 最低 OS は iOS 26.0
+- キーボード拡張で SpeechAnalyzer が動くこと・メモリ上限内で 1 分程度録音できることは実機で未確認（#8）
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
 
