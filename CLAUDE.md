@@ -1,15 +1,40 @@
 # kakitori エージェント向けガイド
 
-iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。今は PoC のコードを `ios/` に取り込んだだけの状態で、guchi-apps の他リポジトリと同じ運用（develop ブランチ、共有ワークフロー、CI、リリース、TestFlight 配布）はまだ整っていない。整えるのは最初の Issue の仕事。
+iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。中身は PoC を元にしたコードで、kakitori としての作り直しを Issue ごとに進めている。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
+
+## ブランチ・PR
+
+- `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
+- `main` へのマージでは何も配布されない。iPhone へ届くのは、Mac mini で `ios/scripts/install-on-iphone.sh` を実行したとき
+- TestFlight での配布は別途（#3）
+
+## リリース
+
+1. IssueDeck の公開画面で「本番公開を開始」→ 候補の作成・検証 → 公開準備（`version.json` の版を上げる）→ 本番反映（main へマージ）。caller は `.github/workflows/release-develop-to-main.yml`（`workflow_dispatch` のみ）
+2. Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない
+3. iPhone で確かめ、IssueDeck の画面で稼働確認を記録する（配布の workflow が無いので自動では判定されない）
+- 版の起点は `main` の `version.json`。無いと公開準備は失敗する（caller の `bump-command` が止める）。初回だけ、`version.json` だけを足す PR を `main` へマージしてから候補を作り直す
+- 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
+- エージェントはリリースしない（実機の確認が要るため）
+
+## 検証コマンド
+
+| 目的 | コマンド | どこで |
+|---|---|---|
+| 軽い点検（CI と同じ） | `python3 ios/scripts/check-project.py` | どこでも |
+| ビルドが通るか | `ios/scripts/remote-build-check.sh` | サブPC（Tailscale 越しに Mac mini でビルド）か Mac |
+
+- `check-project.py` は `project.yml` の sources の実在・出典表記・API キーの混入だけを見る。**ビルドの代わりにはならない**
+- Swift を変えたら、PR を出す前に `remote-build-check.sh` を通す。Mac mini に届かず実行できなかったときは、PR に「ビルドしていない」と書く
 
 ## 構成
 
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
-  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式・本命）と「アプリ経由」（予備）のボタン、結果の入力
+  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
-- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、ログ表示、予備の録音方式（PiP で待機・マイク常時オン）
-- `ios/Shared/` — 両方で使う定数、App Group の共有ログ、Darwin Notification
+- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、キーボードの追加手順、ログ表示。録音はしない
+- `ios/Shared/` — 両方で使う App Group と共有ログ
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）

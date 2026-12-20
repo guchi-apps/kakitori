@@ -1,4 +1,4 @@
-name: TypelessPoC
+name: Kakitori
 options:
   deploymentTarget:
     iOS: "18.0"
@@ -6,12 +6,15 @@ settings:
   base:
     # ↓ セットアップ時に sed で書き換える
     DEVELOPMENT_TEAM: "6AA3WFTR94"
-    BUNDLE_PREFIX: "com.guchi.typelesspoc"
+    BUNDLE_PREFIX: "com.guchi.kakitori"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
+    # 版番号の正はルートの version.json。ios/scripts/install-on-iphone.sh がビルド時に MARKETING_VERSION を渡す
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
-  TypelessPoC:
+  Kakitori:
     type: application
     platform: iOS
     sources: [App, Shared]
@@ -21,16 +24,17 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: TypelessPoC
+        CFBundleDisplayName: kakitori
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSMicrophoneUsageDescription: 音声入力の検証のためにマイクを使います
+        NSMicrophoneUsageDescription: 音声入力のためにマイクを使います
         NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います
         AppGroupID: group.$(BUNDLE_PREFIX)
         CFBundleURLTypes:
           - CFBundleURLName: $(BUNDLE_PREFIX)
-            CFBundleURLSchemes: [typelesspoc]
+            CFBundleURLSchemes: [kakitori]
     entitlements:
       path: App/App.entitlements
       properties:
@@ -48,9 +52,11 @@ targets:
     info:
       path: Keyboard/Info.plist
       properties:
-        CFBundleDisplayName: TypelessPoC
+        CFBundleDisplayName: kakitori
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroupID: group.$(BUNDLE_PREFIX)
-        NSMicrophoneUsageDescription: キーボード内での音声入力の検証のためにマイクを使います
+        NSMicrophoneUsageDescription: キーボードでの音声入力のためにマイクを使います
         NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service

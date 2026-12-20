@@ -1,0 +1,65 @@
+name: Release develop to main
+
+# バージョンバンプの PR を develop へ出すための、issue-deck の共有ワークフローの caller。
+# issue-deck の画面のリリース機能は、このファイルがあるリポジトリを対象にする。
+#
+# リリースは issue-deck の画面の新方式（候補の作成→検証→公開準備→本番反映）で行う（#13・#16）。
+# main へのマージでは何も配布されない。iPhone へは、本番反映の後に Mac mini で
+# `ios/scripts/install-on-iphone.sh` を実行して main の版を入れる。
+# 共有ワークフローの既定にある push(develop) トリガー（旧方式で develop→main の PR を自動作成する）は付けない。
+#
+# package.json が無いので、版番号はルートの `version.json`（{"version": "x.y.z"}）で持つ。
+# 書き換えは jq だけで足り、依存のインストールは要らない。
+# アプリの CFBundleShortVersionString（MARKETING_VERSION）は install-on-iphone.sh がビルド時に version.json から渡す。
+#
+# workflow_dispatch はデフォルトブランチ（develop）にこのファイルが要る。
+on:
+  workflow_dispatch:
+    inputs:
+      bump_kind:
+        description: "バージョンの上げ幅（auto ならコード差分から自動判定）"
+        required: false
+        type: choice
+        default: auto
+        options: [auto, patch, minor, major]
+      # 新方式（候補作成→公開準備→本番反映）の起動入口。issue-deck の画面から渡る
+      # （guchi-apps/issue-deck#4604）。未指定（空）なら従来どおりの動き。
+      candidate_request:
+        description: "候補作成の依頼（issue-deck が渡す。手動実行では空のまま）"
+        required: false
+        type: string
+        default: ""
+      finalize_request:
+        description: "公開準備の依頼（issue-deck が渡す。手動実行では空のまま）"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: release-develop-to-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v60
+    with:
+      version-file: version.json
+      # 版の起点は main の version.json。無い・x.y.z でないと共有ワークフローは不正な版（`..1` など）を
+      # 作るので、書き換える前に止める（#25）
+      bump-command: |
+        main_version="$(git show origin/main:version.json | jq -r '.version // empty')"
+        if [[ ! "$main_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::mainのversion.jsonから版を読めないため、版を上げません。mainにversion.json（x.y.z形式）を置き、候補を作り直してください"
+          exit 1
+        fi
+        jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
+      bump-kind: ${{ inputs.bump_kind }}
+      candidate-request: ${{ inputs.candidate_request }}
+      # 公開準備（finalize）も同じ bump-command で version.json を書き換える
+      finalize-request: ${{ inputs.finalize_request }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write

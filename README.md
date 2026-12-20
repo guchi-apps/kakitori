@@ -13,13 +13,19 @@
 
 検証用コード（PoC）を `ios/` に置いてある。実機で、キーボード内の見えない `WKWebView` で `getUserMedia` を使って録音し、端末内で文字起こしして入力するところまで確かめた。結果と経緯は [`ios/POC-RESULTS.md`](ios/POC-RESULTS.md) にある。
 
-ターゲット名や Bundle ID はまだ PoC のまま（`TypelessPoC` / `com.guchi.typelesspoc`）。
+名前は kakitori に揃えてある（Bundle ID は `com.guchi.kakitori`、キーボードは `.keyboard`）。録音はキーボード内の方式だけを使う。
+
+キーボードには、認識途中の文字を出す帯・直前の入力の取り消し・空白・削除・改行・キーボード切り替えがある。マイクが開いた時点で、振動とボタンの色で知らせる。本体アプリは、話し方（タップで開始・停止／長押し）の選択、権限のリクエスト、キーボードの追加手順、ログ表示を持つ。
 
 ## ビルド（Mac）
 
+開発の進め方（ブランチ・検証コマンド）は [CLAUDE.md](CLAUDE.md) を参照。
+
 ```bash
 brew install xcodegen
-cd ios && xcodegen && open TypelessPoC.xcodeproj
+cd ios && xcodegen && open Kakitori.xcodeproj
 ```
 
 `.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。
+
+iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照（IssueDeck の画面で公開し、Mac mini で `ios/scripts/install-on-iphone.sh`）。

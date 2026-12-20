@@ -1,0 +1,38 @@
+name: CI
+
+# Linux でできる軽い点検だけを行う。Swift のビルドはしない（macOS ランナーは private リポジトリでは
+# 分単価が高いため置かない）。ビルドの確認はサブPCから ios/scripts/remote-build-check.sh で Mac mini に頼む。
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+  push:
+    branches:
+      - develop
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check project
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 ios/scripts/check-project.py
+
+      - name: Check shell scripts
+        run: |
+          for f in ios/scripts/*.sh; do
+            bash -n "$f"
+            shellcheck "$f"
+          done
+
+      - name: Check version.json
+        run: jq -e '.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' version.json

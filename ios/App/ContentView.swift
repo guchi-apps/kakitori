@@ -1,33 +1,37 @@
 import SwiftUI
 
 struct ContentView: View {
-    @EnvironmentObject private var audio: AudioController
     @State private var logLines: [String] = []
+    @State private var talkMode = TalkMode.current
     private let refresh = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
         NavigationStack {
             List {
-                Section("準備") {
-                    Button("権限をリクエスト（マイク・音声認識）") { audio.requestPermissions() }
+                Section {
+                    Picker("話し方", selection: $talkMode) {
+                        Text("タップで開始・停止").tag(TalkMode.tap)
+                        Text("長押しで話す").tag(TalkMode.hold)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("話し方")
+                } footer: {
+                    Text("キーボードを次に開いたときから反映されます")
+                }
+
+                Section("権限") {
+                    Button("権限をリクエスト（マイク・音声認識）") { Permissions.request() }
+                }
+
+                Section("キーボードの追加手順") {
                     Text("""
                     1. 上のボタンでマイクと音声認識を許可する
-                    2. 設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で TypelessPoC を追加し、フルアクセスをオン
-                    3. 別のアプリ（メモなど）で TypelessPoC キーボードに切り替え、「🎙 話す」で録音 → もう一度押して停止
+                    2. 設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオン
+                    3. 別のアプリ（メモなど）で kakitori キーボードに切り替え、「話す」ボタンで録音する（使い方は上の「話し方」で選ぶ）
                     このアプリを開いておく必要はありません（録音はキーボード内で行います）
                     """)
                     .font(.footnote)
-                }
-
-                Section("予備: アプリ経由で録音する（キーボードの「アプリ経由」ボタン用）") {
-                    Text(audio.state.label)
-                    Picker("待機方式", selection: $audio.mode) {
-                        ForEach(StandbyMode.allCases) { Text($0.label).tag($0) }
-                    }
-                    .disabled(audio.state != .notRunning && audio.state != .error)
-                    Button("待機を開始") { audio.startStandby() }
-                    Button("待機を停止", role: .destructive) { audio.stopStandby() }
-                    PiPHostView().frame(height: 120)
                 }
 
                 Section("ログ") {
@@ -40,8 +44,9 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("TypelessPoC")
+            .navigationTitle("kakitori")
         }
+        .onChange(of: talkMode) { _, mode in TalkMode.current = mode }
         .onReceive(refresh) { _ in logLines = SharedLog.lines }
     }
 }

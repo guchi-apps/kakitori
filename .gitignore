@@ -5,3 +5,7 @@ build/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+
+# issue-deck の無人実行・ローカルセッションが置く共有ファイル
+/.shared-context/
+/.shared-prompts/
