@@ -44,7 +44,15 @@ jobs:
     uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v60
     with:
       version-file: version.json
-      bump-command: jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
+      # 版の起点は main の version.json。無い・x.y.z でないと共有ワークフローは不正な版（`..1` など）を
+      # 作るので、書き換える前に止める（#25）
+      bump-command: |
+        main_version="$(git show origin/main:version.json | jq -r '.version // empty')"
+        if [[ ! "$main_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::mainのversion.jsonから版を読めないため、版を上げません。mainにversion.json（x.y.z形式）を置き、候補を作り直してください"
+          exit 1
+        fi
+        jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
       bump-kind: ${{ inputs.bump_kind }}
       candidate-request: ${{ inputs.candidate_request }}
       # 公開準備（finalize）も同じ bump-command で version.json を書き換える
