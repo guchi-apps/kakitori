@@ -60,7 +60,7 @@ export function pickInternalGroup(groups, name) {
 class AscClient {
   constructor(env) {
     for (const k of ["ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_P8"]) {
-      if (!env[k]) throw new Error(`${k} が未設定です（ios/README.md の初期設定を参照）`);
+      if (!env[k]) throw new Error(`${k} が未設定です（ワークフローでは guchi-apps/kakitori のリポジトリシークレット、手元では環境変数で指定してください）`);
     }
     this.env = env;
   }
@@ -82,7 +82,7 @@ class AscClient {
     });
     if (res.status === 401 || res.status === 403) {
       throw new Error(
-        `App Store Connect APIの認証に失敗しました（HTTP ${res.status}）。APIキーが失効・権限不足の可能性があります。ios/README.md の「キーの失効」を参照`
+        `App Store Connect APIの認証に失敗しました（HTTP ${res.status}）。APIキーが失効・権限不足の可能性があります。App Store Connect の「ユーザとアクセス」>「統合」でキーを確かめ、作り直した場合は guchi-apps/kakitori のリポジトリシークレット ASC_KEY_ID・ASC_ISSUER_ID・ASC_KEY_P8 を登録し直してください`
       );
     }
     const text = await res.text();
