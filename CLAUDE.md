@@ -1,6 +1,6 @@
 # kakitori エージェント向けガイド
 
-iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。中身はまだ PoC のコードで、kakitori としての作り直しは #2 以降で進める。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
+iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。中身は PoC を元にしたコードで、kakitori としての作り直しを Issue ごとに進めている。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
 
 ## ブランチ・PR
 
@@ -29,10 +29,10 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
-  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式・本命）と「アプリ経由」（予備）のボタン、結果の入力
+  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
-- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、ログ表示、予備の録音方式（PiP で待機・マイク常時オン）
-- `ios/Shared/` — 両方で使う定数、App Group の共有ログ、Darwin Notification
+- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、キーボードの追加手順、ログ表示。録音はしない
+- `ios/Shared/` — 両方で使う App Group と共有ログ
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
