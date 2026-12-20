@@ -3,7 +3,8 @@ name: Release develop to main
 # バージョンバンプの PR を develop へ出すための、issue-deck の共有ワークフローの caller。
 # issue-deck の画面のリリース機能は、このファイルがあるリポジトリを対象にする。
 #
-# リリースは issue-deck の画面の新方式（候補の作成→検証→公開準備→本番反映）で行う（#13・#16）。
+# これは旧方式（候補の作成→検証→公開準備→本番反映。#13・#16）の caller。公開画面で新方式へ
+# 切り替えた後は release-flow-version.yml を使う（#30）。
 # main へのマージでは何も配布されない。iPhone へは、本番反映の後に Mac mini で
 # `ios/scripts/install-on-iphone.sh` を実行して main の版を入れる。
 # 共有ワークフローの既定にある push(develop) トリガー（旧方式で develop→main の PR を自動作成する）は付けない。
