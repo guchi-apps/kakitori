@@ -41,9 +41,12 @@ find_app() {
 
 # sign_one <バンドル> <entitlements の元ファイル>
 sign_one() {
-  local out="$WORK/$(basename "$2")"
+  local out
+  out="$WORK/$(basename "$2")"
   sed "s/\$(BUNDLE_PREFIX)/$PREFIX/g" "$2" > "$out"
-  if grep -q '\$(' "$out"; then
+  # 文字としての「$(」を探すので、展開させない
+  # shellcheck disable=SC2016
+  if grep -qF '$(' "$out"; then
     die "$2 に展開できない変数があります"
   fi
   codesign --force --sign - --entitlements "$out" "$1"
