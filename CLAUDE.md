@@ -37,8 +37,9 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+  - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、認識モデルのダウンロード、キーボードの追加手順、ログ表示。録音はしない
-- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定
+- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
 ## 音声認識は端末内だけ
@@ -64,7 +65,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## 秘密情報
 
-- Claude API のキーをリポジトリ、PR、Issue、ログに残さない。アプリ内で入力して Keychain に保存する想定
+- Claude API のキーをリポジトリ、PR、Issue、ログに残さない。本体アプリで入力して Keychain に保存し、キーボードと共有する（アクセスグループは App Group の ID。`APIKeyStore.swift`）
 - 話した内容（認識結果）は個人的な内容を含む。本番の機能では、共有ログに認識結果を平文で残さない（PoC のログは検証用）
 
 ## 手作業の頼み方
