@@ -48,7 +48,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - Linux（サブPC）では `xcodebuild` も署名も実機確認もできない。**ビルドの成功や実機での動作を装わない。** PR には「ビルドしていない」「実機で確認していない」と事実のまま書く
 - Mac mini でのビルドは、出力先（`-derivedDataPath`）を iCloud Drive の外に置く。中に置くと codesign が `resource fork, Finder information, or similar detritus not allowed` で失敗する
-- SSH 越しの `xcodebuild` からは Xcode でサインインしたアカウントが見えない（`-allowProvisioningUpdates` でも `No Accounts`）。署名プロファイルは Mac mini の画面の Xcode で一度ビルドして作る。Capability（App Group など）を変えたら作り直す。SSH では先に `security unlock-keychain` が要る
+- SSH 越しでも、先に `security unlock-keychain ~/Library/Keychains/login.keychain-db` でキーチェーンを開ければ、`xcodebuild -allowProvisioningUpdates` が Xcode のアカウントで署名プロファイル（App ID・App Group の登録を含む）を作れる（12/20 に確認）。開けていないと `No Accounts` になる。Bundle ID や Capability を変えたときもこれで作り直せる
 - Team ID と Bundle ID の接頭辞は `ios/project.yml` の `DEVELOPMENT_TEAM` / `BUNDLE_PREFIX`
 
 ## 秘密情報

@@ -8,8 +8,8 @@
 #
 # 作業ツリーには触らない。指定の版を一時ディレクトリへ git worktree で取り出してビルドする。
 #
-# 前提: Mac mini の画面の Xcode で一度ビルドして署名プロファイルを作ってあること（#3）。
-# SSH 越しの xcodebuild からは Xcode のアカウントが見えず、プロファイルを新しく作れない。
+# 署名: 署名プロファイルが無ければ -allowProvisioningUpdates で Xcode が作る（App ID・App Group の登録を含む）。
+# SSH ではキーチェーンがロックされていると Xcode のアカウントが見えず No Accounts になるので、先に解除する（下で行う）。
 set -euo pipefail
 
 die() {
@@ -146,10 +146,11 @@ if ! xcodebuild \
   -configuration Debug \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$WORK/DerivedData" \
+  -allowProvisioningUpdates \
   MARKETING_VERSION="$VERSION" \
   build >"$LOG" 2>&1; then
   tail -n 30 "$LOG" >&2
-  die "ビルドに失敗しました。署名で止まったときは、Mac mini の画面の Xcode で一度ビルドしてプロファイルを作ってください"
+  die "ビルドに失敗しました。署名で止まったときは、Xcode に Apple アカウントでサインインしているか確認してください"
 fi
 
 APP_PATH="$WORK/DerivedData/Build/Products/Debug-iphoneos/$NAME.app"
