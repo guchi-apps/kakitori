@@ -1,0 +1,25 @@
+# kakitori
+
+話した言葉を書き取り、整えて入力する iOS の音声入力キーボード。
+
+## 目指すもの
+
+- 文字入力中のどのアプリでも、キーボードを切り替えて話せば文字が入る
+- アプリへの切り替えは無し。マイクは話している間だけ使う
+- 音声認識は端末内（Apple の音声認識）で行い、認識結果を Claude API で整える（フィラーの削除、句読点、言い直しの反映）
+- 自分用。App Store には出さず、TestFlight で配布する
+
+## 現状
+
+検証用コード（PoC）を `ios/` に置いてある。実機で、キーボード内の見えない `WKWebView` で `getUserMedia` を使って録音し、端末内で文字起こしして入力するところまで確かめた。結果と経緯は [`ios/POC-RESULTS.md`](ios/POC-RESULTS.md) にある。
+
+ターゲット名や Bundle ID はまだ PoC のまま（`TypelessPoC` / `com.guchi.typelesspoc`）。
+
+## ビルド（Mac）
+
+```bash
+brew install xcodegen
+cd ios && xcodegen && open TypelessPoC.xcodeproj
+```
+
+`.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。

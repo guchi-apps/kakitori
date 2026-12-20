@@ -1,0 +1,7 @@
+# Xcode（ios/project.yml から xcodegen で生成する）
+ios/*.xcodeproj/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+.DS_Store

@@ -1,0 +1,66 @@
+name: TypelessPoC
+options:
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    # ↓ セットアップ時に sed で書き換える
+    DEVELOPMENT_TEAM: "6AA3WFTR94"
+    BUNDLE_PREFIX: "com.guchi.typelesspoc"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  TypelessPoC:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX)
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: TypelessPoC
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: 音声入力の検証のためにマイクを使います
+        NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います
+        AppGroupID: group.$(BUNDLE_PREFIX)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(BUNDLE_PREFIX)
+            CFBundleURLSchemes: [typelesspoc]
+    entitlements:
+      path: App/App.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(BUNDLE_PREFIX)]
+    dependencies:
+      - target: Keyboard
+        embed: true
+  Keyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).keyboard
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: TypelessPoC
+        AppGroupID: group.$(BUNDLE_PREFIX)
+        NSMicrophoneUsageDescription: キーボード内での音声入力の検証のためにマイクを使います
+        NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: ja-JP
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(BUNDLE_PREFIX)]
