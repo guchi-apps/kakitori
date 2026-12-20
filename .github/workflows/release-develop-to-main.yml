@@ -5,8 +5,9 @@ name: Release develop to main
 #
 # これは旧方式（候補の作成→検証→公開準備→本番反映。#13・#16）の caller。公開画面で新方式へ
 # 切り替えた後は release-flow-version.yml を使う（#30）。
-# main へのマージでは何も配布されない。iPhone へは、本番反映の後に Mac mini で
-# `ios/scripts/install-on-iphone.sh` を実行して main の版を入れる。
+# main へマージされると ios-testflight.yml が起動し、その版を TestFlight の内部テストグループへ自動配布する（#44）。
+# iPhone は TestFlight の自動アップデートで入れ替わる。TestFlight を通さず急いで入れるときは、
+# 本番反映の後に Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。
 # 共有ワークフローの既定にある push(develop) トリガー（旧方式で develop→main の PR を自動作成する）は付けない。
 #
 # package.json が無いので、版番号はルートの `version.json`（{"version": "x.y.z"}）で持つ。
