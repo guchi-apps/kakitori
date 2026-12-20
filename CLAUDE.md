@@ -5,6 +5,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## ブランチ・PR
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
+- develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR や AI レビューで要確認になった PR は、人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる
 - `main` へのマージでは何も配布されない。iPhone へ届くのは、Mac mini で `ios/scripts/install-on-iphone.sh` を実行したとき
 - TestFlight での配布は別途（#3）
 
