@@ -1,6 +1,21 @@
 # kakitori エージェント向けガイド
 
-iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。今は PoC のコードを `ios/` に取り込んだだけの状態で、guchi-apps の他リポジトリと同じ運用（develop ブランチ、共有ワークフロー、CI、リリース、TestFlight 配布）はまだ整っていない。整えるのは最初の Issue の仕事。
+iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。中身はまだ PoC のコードで、kakitori としての作り直しは #2 以降で進める。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
+
+## ブランチ・PR
+
+- `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
+- `main` へのマージでは何も配布されない。iPhone へ届くのは Mac mini の Xcode から TestFlight へ上げたとき（#3）
+
+## 検証コマンド
+
+| 目的 | コマンド | どこで |
+|---|---|---|
+| 軽い点検（CI と同じ） | `python3 ios/scripts/check-project.py` | どこでも |
+| ビルドが通るか | `ios/scripts/remote-build-check.sh` | サブPC（Tailscale 越しに Mac mini でビルド）か Mac |
+
+- `check-project.py` は `project.yml` の sources の実在・出典表記・API キーの混入だけを見る。**ビルドの代わりにはならない**
+- Swift を変えたら、PR を出す前に `remote-build-check.sh` を通す。Mac mini に届かず実行できなかったときは、PR に「ビルドしていない」と書く
 
 ## 構成
 

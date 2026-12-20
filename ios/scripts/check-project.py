@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Linux（CI・サブPC）でもできる軽い点検。ビルドの代わりにはならない。
+
+- ios/project.yml が YAML として読め、各ターゲットの sources が実在する
+- 取り込んだ MIT ライセンスのコードの出典表記が残っている
+- API キーらしき文字列がソースに入っていない
+
+  python3 ios/scripts/check-project.py
+"""
+import pathlib
+import re
+import sys
+
+try:
+    import yaml
+except ImportError:  # サブPCに PyYAML が無い場合
+    sys.exit("PyYAML がありません: python3 -m pip install pyyaml（または apt install python3-yaml）")
+
+IOS = pathlib.Path(__file__).resolve().parent.parent
+errors = []
+
+spec = yaml.safe_load((IOS / "project.yml").read_text(encoding="utf-8"))
+targets = spec.get("targets") or {}
+if not targets:
+    errors.append("project.yml に targets がありません")
+for name, target in targets.items():
+    for source in target.get("sources") or []:
+        path = source if isinstance(source, str) else source.get("path", "")
+        if not (IOS / path).is_dir():
+            errors.append(f"ターゲット {name} の sources が見つかりません: ios/{path}")
+
+capture = IOS / "Keyboard" / "WebAudioCapture.swift"
+if capture.exists() and "stephancill/ios-keyboard-dictation" not in capture.read_text(encoding="utf-8"):
+    errors.append("WebAudioCapture.swift の出典表記（MIT License）が消えています")
+
+secret = re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}")
+for path in IOS.rglob("*"):
+    if path.suffix in {".swift", ".plist", ".yml", ".md", ".entitlements"} and path.is_file():
+        if secret.search(path.read_text(encoding="utf-8", errors="ignore")):
+            errors.append(f"API キーらしき文字列があります: {path.relative_to(IOS.parent)}")
+
+if errors:
+    print("\n".join(f"NG: {e}" for e in errors))
+    sys.exit(1)
+print(f"OK（ターゲット {len(targets)} 件）")

@@ -17,6 +17,8 @@
 
 ## ビルド（Mac）
 
+開発の進め方（ブランチ・検証コマンド）は [CLAUDE.md](CLAUDE.md) を参照。
+
 ```bash
 brew install xcodegen
 cd ios && xcodegen && open TypelessPoC.xcodeproj
