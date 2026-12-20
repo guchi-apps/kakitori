@@ -10,10 +10,12 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## リリース
 
-1. IssueDeck の公開画面で「本番公開を開始」→ 候補の作成・検証 → 公開準備（`version.json` の版を上げる）→ 本番反映（main へマージ）。caller は `.github/workflows/release-develop-to-main.yml`（`workflow_dispatch` のみ）
+新方式の公開フロー（`release/<番号>`、issue-deck#5712）。公開画面で kakitori を新方式へ切り替える（issue-deck#6426 の本番反映後。#30）までは、画面に出る旧方式（候補の作成→検証→公開準備→本番反映。caller は `.github/workflows/release-develop-to-main.yml`）で公開する。
+
+1. IssueDeck の公開画面で「公開する」を押す → リリースブランチの作成・点検 → 版上げ（`.github/workflows/release-flow-version.yml` が `version.json` を書き換える）→ 本番反映（main へマージ）
 2. Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない
-3. iPhone で確かめ、IssueDeck の画面で稼働確認を記録する（配布の workflow が無いので自動では判定されない）
-- 版の起点は `main` の `version.json`。無いと公開準備は失敗する（caller の `bump-command` が止める）。初回だけ、`version.json` だけを足す PR を `main` へマージしてから候補を作り直す
+3. iPhone で確かめ、IssueDeck の画面の稼働確認に答える（配布の workflow が無いので自動では判定されない）
+- 版の起点は `main` の `version.json`。無いと版上げは失敗する（caller の `bump-command` が止める）。`bump-command` は2つの caller で同じにする
 - 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
 - エージェントはリリースしない（実機の確認が要るため）
 
