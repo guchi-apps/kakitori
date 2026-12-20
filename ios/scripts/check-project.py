@@ -4,6 +4,8 @@
 - ios/project.yml が YAML として読め、各ターゲットの sources が実在する
 - 取り込んだ MIT ライセンスのコードの出典表記が残っている
 - API キーらしき文字列がソースに入っていない
+- サーバーで認識する API（音声が端末の外へ出る経路）が Swift に入っていない
+- キーボード拡張が認識モデルのダウンロードを始めない
 
   python3 ios/scripts/check-project.py
 """
@@ -38,6 +40,16 @@ for path in IOS.rglob("*"):
     if path.suffix in {".swift", ".plist", ".yml", ".md", ".entitlements"} and path.is_file():
         if secret.search(path.read_text(encoding="utf-8", errors="ignore")):
             errors.append(f"API キーらしき文字列があります: {path.relative_to(IOS.parent)}")
+
+server_recognition = re.compile(
+    r"recognitionTask|SFSpeechRecognizer\s*\(|SFSpeech(AudioBuffer|URL)RecognitionRequest|DictationTranscriber")
+for path in IOS.rglob("*.swift"):
+    text = path.read_text(encoding="utf-8")
+    relative = path.relative_to(IOS)
+    if server_recognition.search(text):
+        errors.append(f"端末の外で認識しうる API があります: ios/{relative}")
+    if relative.parts[0] in {"Keyboard", "Shared"} and "assetInstallationRequest" in text:
+        errors.append(f"キーボード拡張でモデルをダウンロードしようとしています: ios/{relative}")
 
 if errors:
     print("\n".join(f"NG: {e}" for e in errors))
