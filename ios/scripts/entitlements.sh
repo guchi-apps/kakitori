@@ -54,7 +54,7 @@ verify_one() {
   local name
   name="$(basename "$1")"
   codesign -d --entitlements - --xml "$1" > "$WORK/actual.plist" 2>/dev/null || die "$name の署名を読めません"
-  python3 -I - "$WORK/actual.plist" "$KEY" "group.$PREFIX" <<'PY' || die "$name に App Group（group.$PREFIX）の権限がありません"
+  python3 -I - "$WORK/actual.plist" "$KEY" "group.${PREFIX}" <<'PY' || die "$name に App Group（group.${PREFIX}）の権限がありません"
 import plistlib, sys
 
 path, key, group = sys.argv[1:]
@@ -62,7 +62,7 @@ with open(path, "rb") as f:
     data = f.read()
 sys.exit(0 if data and group in plistlib.loads(data).get(key, []) else 1)
 PY
-  echo "OK: $name に group.$PREFIX があります"
+  echo "OK: $name に group.${PREFIX} があります"
 }
 
 case "$ACTION" in
