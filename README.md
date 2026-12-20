@@ -30,4 +30,4 @@ cd ios && xcodegen && open Kakitori.xcodeproj
 
 `.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。
 
-iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照（IssueDeck の画面で公開し、Mac mini で `ios/scripts/install-on-iphone.sh`）。
+iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照。IssueDeck の画面で公開すると `ios-testflight.yml` が TestFlight の内部テストグループへ配布する。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。
