@@ -5,7 +5,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## ブランチ・PR
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
-- develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR や AI レビューで要確認になった PR は、人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる
+- develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。方針は `merge-policy: relaxed`（ほかのリポジトリと同じ。#63）。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR は必ず AI レビューにかかるが、それだけでは止まらない。AI レビューで要確認・要修正になった PR は人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる。本番（main）へは IssueDeck の公開画面で人が公開したときだけ入る
 - `main` へ入ると `.github/workflows/ios-testflight.yml` が GitHub の macOS ランナーでビルドし、TestFlight の内部テストグループへ配布する（iPhone は TestFlight の自動アップデートで入れ替わる）。初期設定（App Store Connect へのアプリ登録・内部グループ）は #3。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh`
 - アプリアイコン（`ios/App/Assets.xcassets`）は仮のもの。TestFlight へ上げるのに要るので消さない
 
@@ -37,8 +37,9 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+  - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、認識モデルのダウンロード、キーボードの追加手順、ログ表示。録音はしない
-- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定
+- `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
 ## 音声認識は端末内だけ
@@ -64,7 +65,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## 秘密情報
 
-- Claude API のキーをリポジトリ、PR、Issue、ログに残さない。アプリ内で入力して Keychain に保存する想定
+- Claude API のキーをリポジトリ、PR、Issue、ログに残さない。本体アプリで入力して Keychain に保存し、キーボードと共有する（アクセスグループは App Group の ID。`APIKeyStore.swift`）
 - 話した内容（認識結果）は個人的な内容を含む。本番の機能では、共有ログに認識結果を平文で残さない（PoC のログは検証用）
 
 ## 手作業の頼み方

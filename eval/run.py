@@ -38,6 +38,9 @@ PROMPTS = ["rules", "rules-examples"]
 MODELS = {
     "opus": {"provider": "anthropic", "price": (4.0, 20.0),
              "params": {"model": "claude-opus-5-5", "output_config": {"effort": "low"}}},
+    "sonnet": {"provider": "anthropic", "price": (2.0, 10.0),
+               "params": {"model": "claude-sonnet-5-5", "output_config": {"effort": "low"},
+                          "thinking": {"type": "between_tools"}}},
     "haiku": {"provider": "anthropic", "price": (0.10, 0.50),
               "params": {"model": "claude-haiku-5-5", "output_config": {"effort": "low"},
                          "thinking": {"type": "disabled"}}},
