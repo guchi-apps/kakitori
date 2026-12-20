@@ -24,6 +24,18 @@ on:
         type: choice
         default: auto
         options: [auto, patch, minor, major]
+      # 新方式（候補作成→公開準備→本番反映）の起動入口。issue-deck の画面から渡る
+      # （guchi-apps/issue-deck#4604）。未指定（空）なら従来どおりの動き。
+      candidate_request:
+        description: "候補作成の依頼（issue-deck が渡す。手動実行では空のまま）"
+        required: false
+        type: string
+        default: ""
+      finalize_request:
+        description: "公開準備の依頼（issue-deck が渡す。手動実行では空のまま）"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: release-develop-to-main
@@ -36,6 +48,9 @@ jobs:
       version-file: version.json
       bump-command: jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
       bump-kind: ${{ inputs.bump_kind }}
+      candidate-request: ${{ inputs.candidate_request }}
+      # 公開準備（finalize）も同じ bump-command で version.json を書き換える
+      finalize-request: ${{ inputs.finalize_request }}
     secrets: inherit
     permissions:
       contents: write
