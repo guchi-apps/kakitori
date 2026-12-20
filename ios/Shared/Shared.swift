@@ -25,6 +25,17 @@ enum TalkMode: String {
     }
 }
 
+/// 認識結果を Claude API で整えてから入力するか。本体アプリで切り替え、キーボードが読む。
+/// オンでも API キーが無ければ整えない
+enum PolishSetting {
+    private static let key = "polishEnabled"
+
+    static var isEnabled: Bool {
+        get { AppGroup.defaults?.object(forKey: key) as? Bool ?? true }
+        set { AppGroup.defaults?.set(newValue, forKey: key) }
+    }
+}
+
 /// 両プロセスから書き込める共有ログ（最新80行）
 enum SharedLog {
     private static let key = "log"

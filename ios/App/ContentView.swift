@@ -4,6 +4,10 @@ struct ContentView: View {
     @State private var logLines: [String] = []
     @State private var talkMode = TalkMode.current
     @State private var speechModel = SpeechModel()
+    @State private var polishEnabled = PolishSetting.isEnabled
+    @State private var hasAPIKey = false
+    @State private var apiKeyInput = ""
+    @State private var apiKeyError: String?
     private let refresh = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -20,6 +24,8 @@ struct ContentView: View {
                 } footer: {
                     Text("キーボードを次に開いたときから反映されます")
                 }
+
+                polishSection
 
                 Section("権限") {
                     Button("権限をリクエスト（マイク・音声認識）") { Permissions.request() }
@@ -57,7 +63,56 @@ struct ContentView: View {
         }
         .task { await speechModel.refresh() }
         .onChange(of: talkMode) { _, mode in TalkMode.current = mode }
+        .onChange(of: polishEnabled) { _, enabled in PolishSetting.isEnabled = enabled }
+        .onAppear { hasAPIKey = APIKeyStore.read() != nil }
         .onReceive(refresh) { _ in logLines = SharedLog.lines }
+    }
+
+    private var polishSection: some View {
+        Section {
+            Toggle("話した文を整えて入力", isOn: $polishEnabled)
+            LabeledContent("APIキー", value: hasAPIKey ? "保存済み" : "未設定")
+            SecureField("新しいキーを貼り付け", text: $apiKeyInput)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("キーを保存") { saveAPIKey() }
+                .disabled(trimmedAPIKey.isEmpty)
+            if hasAPIKey {
+                Button("キーを削除", role: .destructive) { deleteAPIKey() }
+            }
+            if let apiKeyError {
+                Text(apiKeyError).foregroundStyle(.red)
+            }
+        } header: {
+            Text("整形（Claude API）")
+        } footer: {
+            Text("オンにすると、認識した文字（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。3秒以内に返らないときは、そのまま入力します。")
+        }
+    }
+
+    private var trimmedAPIKey: String {
+        apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func saveAPIKey() {
+        let status = APIKeyStore.save(trimmedAPIKey)
+        if status == errSecSuccess {
+            apiKeyInput = ""
+            hasAPIKey = true
+            apiKeyError = nil
+        } else {
+            apiKeyError = "保存できませんでした（status=\(status)）"
+        }
+    }
+
+    private func deleteAPIKey() {
+        let status = APIKeyStore.delete()
+        if status == errSecSuccess {
+            hasAPIKey = false
+            apiKeyError = nil
+        } else {
+            apiKeyError = "削除できませんでした（status=\(status)）"
+        }
     }
 
     @ViewBuilder

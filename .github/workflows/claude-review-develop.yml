@@ -31,6 +31,8 @@ jobs:
         ^ios/project\.yml$ :: Bundle ID・最低 OS・Capability など XcodeGen 設定の変更 (ios/project.yml)
         (^|/)Info\.plist$ :: 権限の利用目的・拡張の設定の変更 (**/Info.plist)
         ^version\.json$ :: 版番号の変更 (version.json)
+        ^ios/scripts/(ExportOptions\.plist|entitlements\.sh)$ :: 配布の署名設定の変更 (ios/scripts/ExportOptions.plist・entitlements.sh)
+        ^ios/scripts/asc-api\.mjs$ :: TestFlight の配布先の割当ての変更 (ios/scripts/asc-api.mjs)
       merge-policy: relaxed
       # npm の依存を持たない
       dependency-check: none

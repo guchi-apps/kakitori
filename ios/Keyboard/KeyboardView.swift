@@ -1,6 +1,6 @@
 import UIKit
 
-/// キーボードの画面。上から、文字起こしの帯（取り消し付き）・話すボタン・基本キー。
+/// キーボードの画面。上から、文字起こしの帯（整形前に戻す・取り消し付き）・話すボタン・基本キー。
 /// 状態は持たず、`KeyboardViewController` が `showBand` と `showMic` で反映する。
 final class KeyboardView: UIView {
     enum BandStyle {
@@ -15,6 +15,7 @@ final class KeyboardView: UIView {
 
     let micButton = UIButton(configuration: .filled())
     let undoButton = UIButton(configuration: .gray())
+    let restoreButton = UIButton(configuration: .gray())
     let globeButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
     let spaceButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
     let deleteButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
@@ -104,24 +105,20 @@ final class KeyboardView: UIView {
             textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 2)),
         ])
 
-        var undo = UIButton.Configuration.gray()
-        undo.title = "取り消し"
+        var undo = Self.bandButtonConfiguration(title: "取り消し")
         undo.image = UIImage(systemName: "arrow.uturn.backward")
         undo.imagePadding = 4
         undo.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12)
-        undo.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
-        undo.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var attributes = attributes
-            attributes.font = .systemFont(ofSize: 13)
-            return attributes
-        }
-        undo.baseForegroundColor = .label
         undoButton.configuration = undo
-        undoButton.setContentHuggingPriority(.required, for: .horizontal)
-        undoButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        restoreButton.configuration = Self.bandButtonConfiguration(title: "整形前に戻す")
+        restoreButton.isHidden = true
+        for button in [restoreButton, undoButton] {
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
 
-        let bandRow = UIStackView(arrangedSubviews: [textArea, undoButton])
-        bandRow.spacing = 8
+        let bandRow = UIStackView(arrangedSubviews: [textArea, restoreButton, undoButton])
+        bandRow.spacing = 6
         bandRow.alignment = .center
         bandRow.isLayoutMarginsRelativeArrangement = true
         bandRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 8)
@@ -189,6 +186,19 @@ final class KeyboardView: UIView {
             view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
         ])
+    }
+
+    private static func bandButtonConfiguration(title: String) -> UIButton.Configuration {
+        var configuration = UIButton.Configuration.gray()
+        configuration.title = title
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 9, bottom: 10, trailing: 9)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = .systemFont(ofSize: 13)
+            return attributes
+        }
+        configuration.baseForegroundColor = .label
+        return configuration
     }
 
     private static func makeKey(color: UIColor) -> UIButton {
