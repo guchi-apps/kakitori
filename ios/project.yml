@@ -10,6 +10,9 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
+    # 版番号の正はルートの version.json。ios/scripts/xcode-release.sh がビルド時に MARKETING_VERSION を渡す
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   TypelessPoC:
     type: application
@@ -22,6 +25,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: TypelessPoC
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -49,6 +54,8 @@ targets:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: TypelessPoC
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroupID: group.$(BUNDLE_PREFIX)
         NSMicrophoneUsageDescription: キーボード内での音声入力の検証のためにマイクを使います
         NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います

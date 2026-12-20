@@ -25,3 +25,5 @@ cd ios && xcodegen && open TypelessPoC.xcodeproj
 ```
 
 `.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。
+
+iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照（Mac mini で `ios/scripts/xcode-release.sh`）。
