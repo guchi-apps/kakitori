@@ -1,0 +1,44 @@
+name: Release develop to main
+
+# バージョンバンプの PR を develop へ出すための、issue-deck の共有ワークフローの caller。
+# issue-deck の画面のリリース機能は、このファイルがあるリポジトリを対象にする。
+#
+# **main へ入れるのはこのワークフローではなく `ios/scripts/xcode-release.sh`（Mac mini）。**
+# main は「Xcode でビルドして iPhone に入れ、実機で確かめた版」なので、実機へ入れる前に
+# develop→main の PR を自動作成しない。そのため共有ワークフローの既定にある push(develop) トリガー
+# （バンプ PR のマージで develop→main の PR を作る）は付けず、workflow_dispatch だけにしている。
+# 前例は旧 guchi-apps/aide-ios（issue-deck #3468・#3495）。
+#
+# package.json が無いので、版番号はルートの `version.json`（{"version": "x.y.z"}）で持つ。
+# 書き換えは jq だけで足り、依存のインストールは要らない。
+# アプリの CFBundleShortVersionString（MARKETING_VERSION）は xcode-release.sh がビルド時に version.json から渡す。
+#
+# 起動: gh workflow run release-develop-to-main.yml --repo guchi-apps/kakitori
+# （workflow_dispatch はデフォルトブランチにこのファイルが要る。デフォルトブランチは develop）
+on:
+  workflow_dispatch:
+    inputs:
+      bump_kind:
+        description: "バージョンの上げ幅（auto ならコード差分から自動判定）"
+        required: false
+        type: choice
+        default: auto
+        options: [auto, patch, minor, major]
+
+concurrency:
+  group: release-develop-to-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v60
+    with:
+      version-file: version.json
+      bump-command: jq --arg v "$NEW_VERSION" '.version = $v' version.json > version.json.tmp && mv version.json.tmp version.json
+      bump-kind: ${{ inputs.bump_kind }}
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write

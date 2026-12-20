@@ -5,7 +5,15 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## ブランチ・PR
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
-- `main` へのマージでは何も配布されない。iPhone へ届くのは Mac mini の Xcode から TestFlight へ上げたとき（#3）
+- `main` へのマージでは何も配布されない。**`main` にある版＝Mac mini でビルドして iPhone に入れ、実機で確かめた版**と定義する（前例は旧 aide-ios）。`main` へ入れるのは `ios/scripts/xcode-release.sh` だけで、画面や手で develop→main をマージしない
+- TestFlight での配布は別途（#3）
+
+## リリース
+
+1. バンプ PR を作る: `gh workflow run release-develop-to-main.yml --repo guchi-apps/kakitori`（`version.json` を上げる PR が develop 向けにでき、それをマージする）
+2. Mac mini で `ios/scripts/xcode-release.sh` を実行する。develop の先頭を xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動 → 確かめて `release` と入力 → develop→main の PR を CI 後にマージ → `vX.Y.Z` タグ
+- 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
+- エージェントはリリースしない（実機の確認が要るため）
 
 ## 検証コマンド
 
