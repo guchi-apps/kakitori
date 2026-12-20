@@ -3,18 +3,16 @@ name: Release develop to main
 # バージョンバンプの PR を develop へ出すための、issue-deck の共有ワークフローの caller。
 # issue-deck の画面のリリース機能は、このファイルがあるリポジトリを対象にする。
 #
-# **main へ入れるのはこのワークフローではなく `ios/scripts/xcode-release.sh`（Mac mini）。**
-# main は「Xcode でビルドして iPhone に入れ、実機で確かめた版」なので、実機へ入れる前に
-# develop→main の PR を自動作成しない。そのため共有ワークフローの既定にある push(develop) トリガー
-# （バンプ PR のマージで develop→main の PR を作る）は付けず、workflow_dispatch だけにしている。
-# 前例は旧 guchi-apps/aide-ios（issue-deck #3468・#3495）。
+# リリースは issue-deck の画面の新方式（候補の作成→検証→公開準備→本番反映）で行う（#13・#16）。
+# main へのマージでは何も配布されない。iPhone へは、本番反映の後に Mac mini で
+# `ios/scripts/install-on-iphone.sh` を実行して main の版を入れる。
+# 共有ワークフローの既定にある push(develop) トリガー（旧方式で develop→main の PR を自動作成する）は付けない。
 #
 # package.json が無いので、版番号はルートの `version.json`（{"version": "x.y.z"}）で持つ。
 # 書き換えは jq だけで足り、依存のインストールは要らない。
-# アプリの CFBundleShortVersionString（MARKETING_VERSION）は xcode-release.sh がビルド時に version.json から渡す。
+# アプリの CFBundleShortVersionString（MARKETING_VERSION）は install-on-iphone.sh がビルド時に version.json から渡す。
 #
-# 起動: gh workflow run release-develop-to-main.yml --repo guchi-apps/kakitori
-# （workflow_dispatch はデフォルトブランチにこのファイルが要る。デフォルトブランチは develop）
+# workflow_dispatch はデフォルトブランチ（develop）にこのファイルが要る。
 on:
   workflow_dispatch:
     inputs:

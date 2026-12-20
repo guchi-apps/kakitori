@@ -26,4 +26,4 @@ cd ios && xcodegen && open Kakitori.xcodeproj
 
 `.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。
 
-iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照（Mac mini で `ios/scripts/xcode-release.sh`）。
+iPhone への反映（リリース）は CLAUDE.md の「リリース」を参照（IssueDeck の画面で公開し、Mac mini で `ios/scripts/install-on-iphone.sh`）。

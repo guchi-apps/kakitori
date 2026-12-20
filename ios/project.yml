@@ -10,7 +10,7 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    # 版番号の正はルートの version.json。ios/scripts/xcode-release.sh がビルド時に MARKETING_VERSION を渡す
+    # 版番号の正はルートの version.json。ios/scripts/install-on-iphone.sh がビルド時に MARKETING_VERSION を渡す
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
