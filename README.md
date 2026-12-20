@@ -13,7 +13,7 @@
 
 検証用コード（PoC）を `ios/` に置いてある。実機で、キーボード内の見えない `WKWebView` で `getUserMedia` を使って録音し、端末内で文字起こしして入力するところまで確かめた。結果と経緯は [`ios/POC-RESULTS.md`](ios/POC-RESULTS.md) にある。
 
-ターゲット名や Bundle ID はまだ PoC のまま（`TypelessPoC` / `com.guchi.typelesspoc`）。
+名前は kakitori に揃えてある（Bundle ID は `com.guchi.kakitori`、キーボードは `.keyboard`）。録音はキーボード内の方式だけを残し、本体アプリは権限のリクエスト・キーボードの追加手順・ログ表示だけを持つ。
 
 ## ビルド（Mac）
 
@@ -21,7 +21,7 @@
 
 ```bash
 brew install xcodegen
-cd ios && xcodegen && open TypelessPoC.xcodeproj
+cd ios && xcodegen && open Kakitori.xcodeproj
 ```
 
 `.xcodeproj` は `ios/project.yml` から生成するため、リポジトリには入れない。
