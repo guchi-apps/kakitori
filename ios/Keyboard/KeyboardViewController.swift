@@ -18,6 +18,13 @@ final class KeyboardViewController: UIInputViewController {
         case polishing
     }
 
+    /// 文を入れる先。整形を待つ間に別の欄やカーソル位置へ移っていないかを比べる
+    private struct InsertionTarget: Equatable {
+        let document: UUID
+        let before: String?
+        let after: String?
+    }
+
     private let keyboardView = KeyboardView()
     private var phase = Phase.idle
     private var talkMode = TalkMode.tap
@@ -30,6 +37,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 整形を待っている認識結果と、その通信
     private var pendingRaw: String?
     private var polishTask: Task<Void, Never>?
+    private var pendingTarget: InsertionTarget?
+    /// 入力先が変わって入れずにいる文。「ここに入力」で入れる
+    private var held: (text: String, raw: String)?
     private var isOnScreen = false
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
@@ -235,6 +245,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func polish(_ raw: String, apiKey: String) {
         pendingRaw = raw
+        pendingTarget = currentTarget()
         endCapture(next: .polishing)
         render()
 
@@ -258,11 +269,11 @@ final class KeyboardViewController: UIInputViewController {
                 let notice = polished.isEmpty ? "フィラーだけだったので入力しませんでした"
                     : polished == raw ? "入力しました（\(raw.count)文字）"
                     : "整えて入力しました（\(polished.count)文字）"
-                self.insert(polished, raw: raw, notice: notice)
+                self.deliver(polished, raw: raw, notice: notice)
             case .failure(let error):
                 let failure = error as? TextPolisher.Failure
                 SharedLog.add("polish", "整形失敗（\(ms)ms）: \(failure.map { "\($0)" } ?? "unknown")")
-                self.insert(raw, raw: raw, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
+                self.deliver(raw, raw: raw, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
             }
         }
     }
@@ -274,13 +285,32 @@ final class KeyboardViewController: UIInputViewController {
         polishTask = nil
         pendingRaw = nil
         SharedLog.add("polish", "整形を中断")
-        insert(raw, raw: raw, notice: "整形をやめて、そのまま入力しました")
+        deliver(raw, raw: raw, notice: "整形をやめて、そのまま入力しました")
+    }
+
+    /// 整形を待った文を入れる。待つ間に入力先が変わっていたら、別の場所へ入れずに持っておく
+    private func deliver(_ text: String, raw: String, notice: String) {
+        guard !text.isEmpty, currentTarget() != pendingTarget else {
+            return insert(text, raw: raw, notice: notice)
+        }
+        SharedLog.add("polish", "入力先が変わったため保留")
+        held = (text, raw)
+        lastInserted = nil
+        restorableRaw = nil
+        finishSession(notice: "入力先が変わったため、まだ入力していません")
+    }
+
+    private func currentTarget() -> InsertionTarget {
+        InsertionTarget(document: textDocumentProxy.documentIdentifier,
+                        before: textDocumentProxy.documentContextBeforeInput,
+                        after: textDocumentProxy.documentContextAfterInput)
     }
 
     /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「整形前に戻す」を出す
     private func insert(_ text: String, raw: String, notice: String) {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         if !text.isEmpty { textDocumentProxy.insertText(text) }
+        held = nil
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
         finishSession(notice: notice)
@@ -320,7 +350,11 @@ final class KeyboardViewController: UIInputViewController {
         render()
     }
 
+    /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「整形前に戻す」
     @objc private func restoreTapped() {
+        if let held {
+            return insert(held.text, raw: held.raw, notice: "入力しました（\(held.text.count)文字）")
+        }
         guard let raw = restorableRaw, let text = lastInserted else { return }
         restorableRaw = nil
         if text.isEmpty || isBeforeCursor(text) {
@@ -384,7 +418,8 @@ final class KeyboardViewController: UIInputViewController {
         let hold = talkMode == .hold
         switch phase {
         case .idle:
-            let guide = hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
+            let guide = held != nil ? "まだ入力していない文があります"
+                : hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
             keyboardView.showBand(hasFullAccess ? notice ?? guide : "フルアクセスをオンにしてください", style: .hint)
             if webCapture.isReady {
                 keyboardView.showMic(hold ? "長押しで話す" : "話す", symbol: "mic.fill", style: .idle)
@@ -410,7 +445,8 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
         keyboardView.undoButton.isEnabled = phase == .idle && lastInserted?.isEmpty == false
-        keyboardView.restoreButton.isHidden = phase != .idle || restorableRaw == nil
+        keyboardView.restoreButton.configuration?.title = held == nil ? "整形前に戻す" : "ここに入力"
+        keyboardView.restoreButton.isHidden = phase != .idle || (held == nil && restorableRaw == nil)
     }
 
     /// 入力欄がダークの外観を求めているときは、端末がライトでも合わせる
