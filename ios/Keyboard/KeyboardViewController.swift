@@ -175,6 +175,8 @@ final class KeyboardViewController: UIInputViewController {
         stopDeleting()
         finishComposition()
         forgetLastInserted()
+        // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
+        if face == .voice { composer.releaseConverter() }
         showFace(face)
         if face != .number { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
     }
