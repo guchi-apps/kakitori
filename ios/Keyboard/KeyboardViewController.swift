@@ -91,6 +91,8 @@ final class KeyboardViewController: UIInputViewController {
         offScreenTimer = nil
         talkMode = TalkMode.current
         notice = nil
+        // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
+        if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()
         // アプリを離れている間に確定した文は、録音を始めた入力欄へ戻ったときに入れる
         if let held, phase == .idle, held.document == textDocumentProxy.documentIdentifier {
@@ -346,6 +348,8 @@ final class KeyboardViewController: UIInputViewController {
     private func insert(_ text: String, raw: String, notice: String) {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         if !text.isEmpty { textDocumentProxy.insertText(text) }
+        // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
+        InputHistory.record(text: text, raw: raw)
         held = nil
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
