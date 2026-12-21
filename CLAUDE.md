@@ -1,6 +1,6 @@
 # kakitori エージェント向けガイド
 
-iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。中身は PoC を元にしたコードで、kakitori としての作り直しを Issue ごとに進めている。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
+iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）。声の入力のほかに、かな（フリック）・英字・数字の手入力もできる。中身は PoC を元にしたコードで、kakitori としての作り直しを Issue ごとに進めている。Issue は IssueDeck のサブPCのローカルセッションで実装する（無人実行の `claude-issue-dispatch.yml` は置いていない。前例は旧 `guchi-apps/aide-ios`）。
 
 ## ブランチ・PR
 
@@ -35,7 +35,9 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
-  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力
+  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力、面の切り替えと手入力の反映
+  - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
+  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わない（`textReplacer: .empty`）。ライセンス表示は `ios/App/Licenses.txt`
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
@@ -52,6 +54,11 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - 認識モデルのダウンロードは本体アプリだけで行う。キーボード拡張は `assetInstallationRequest` を呼ばない
 - 最低 OS は iOS 26.0
 - キーボード拡張で SpeechAnalyzer が動くこと・メモリ上限内で 1 分程度録音できることは実機で未確認（#8）
+
+## 手入力
+
+- 打った文は履歴に残さず、どこにも送らない
+- 変換の辞書はキーボード拡張のメモリを使うので、かなを最初に打つまで読み込まない。録音と同居してメモリ上限に収まるかは実機で未確認
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
 

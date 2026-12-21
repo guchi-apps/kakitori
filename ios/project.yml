@@ -12,6 +12,11 @@ settings:
     # 版番号の正はルートの version.json。ios/scripts/install-on-iphone.sh がビルド時に MARKETING_VERSION を渡す
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+packages:
+  # かな漢字変換（MIT License。同梱の辞書は Apache-2.0）。版を固定して、上げるときは実機で確かめる
+  AzooKeyKanaKanjiConverter:
+    url: https://github.com/azooKey/AzooKeyKanaKanjiConverter
+    exactVersion: 0.11.2
 targets:
   Kakitori:
     type: application
@@ -51,6 +56,9 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Keyboard, Shared]
+    dependencies:
+      - package: AzooKeyKanaKanjiConverter
+        product: KanaKanjiConverterModuleWithDefaultDictionary
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).keyboard

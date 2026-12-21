@@ -1,6 +1,25 @@
 import UIKit
 
-/// キーボードの画面。上から、文字起こしの帯（整形前に戻す・取り消し付き）・話すボタン・基本キー。
+/// キーボードの面。最後に使った面を覚えて、次に開いたときに出す
+enum KeyboardFace: String {
+    case voice, kana, alphabet, number
+}
+
+/// 声以外の面のキーが押されたときに `KeyboardViewController` へ伝える操作
+enum KeyAction {
+    /// かなのキー。`toggled` は同じキーの連打で直前の 1 文字を置き換えるとき
+    case kana(String, toggled: Bool)
+    /// そのまま入力する文字
+    case text(String)
+    case deleteDown, deleteUp
+    case space, enter
+    case cursor(Int)
+    /// 小書き・濁点・半濁点の切り替え
+    case modify
+    case switchFace(KeyboardFace)
+}
+
+/// 声の面。上から、文字起こしの帯（整形前に戻す・取り消し付き）・話すボタン・基本キー。
 /// 状態は持たず、`KeyboardViewController` が `showBand` と `showMic` で反映する。
 final class KeyboardView: UIView {
     enum BandStyle {
@@ -11,7 +30,7 @@ final class KeyboardView: UIView {
         case idle, busy, recording
     }
 
-    static let height: CGFloat = 238
+    static let height: CGFloat = 260
 
     let micButton = UIButton(configuration: .filled())
     let undoButton = UIButton(configuration: .gray())
@@ -20,13 +39,15 @@ final class KeyboardView: UIView {
     let spaceButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
     let deleteButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
+    let kanaButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
+    let alphabetButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
     private let bandLabel = UILabel()
     private let innerRing = KeyboardView.makeRing(alpha: 0.35, cornerRadius: 43)
     private let outerRing = KeyboardView.makeRing(alpha: 0.15, cornerRadius: 51)
 
-    private static let keyColor = dynamic(light: .white, dark: UIColor(white: 0.42, alpha: 1))
-    private static let functionKeyColor = dynamic(
+    static let keyColor = dynamic(light: .white, dark: UIColor(white: 0.42, alpha: 1))
+    static let functionKeyColor = dynamic(
         light: UIColor(red: 0.67, green: 0.69, blue: 0.74, alpha: 1), dark: UIColor(white: 0.28, alpha: 1))
     private static let bandColor = dynamic(light: .white, dark: UIColor(white: 0.11, alpha: 1))
 
@@ -164,12 +185,18 @@ final class KeyboardView: UIView {
         deleteButton.setImage(UIImage(systemName: "delete.left"), for: .normal)
         deleteButton.accessibilityLabel = "削除"
         returnButton.setTitle("改行", for: .normal)
-        let keyRow = UIStackView(arrangedSubviews: [globeButton, spaceButton, deleteButton, returnButton])
+        kanaButton.setTitle("かな", for: .normal)
+        alphabetButton.setTitle("ABC", for: .normal)
+        let keyRow = UIStackView(arrangedSubviews: [
+            globeButton, kanaButton, alphabetButton, spaceButton, deleteButton, returnButton,
+        ])
         keyRow.spacing = 6
         NSLayoutConstraint.activate([
-            globeButton.widthAnchor.constraint(equalToConstant: 52),
+            globeButton.widthAnchor.constraint(equalToConstant: 40),
+            kanaButton.widthAnchor.constraint(equalToConstant: 52),
+            alphabetButton.widthAnchor.constraint(equalToConstant: 52),
             deleteButton.widthAnchor.constraint(equalToConstant: 52),
-            returnButton.widthAnchor.constraint(equalToConstant: 80),
+            returnButton.widthAnchor.constraint(equalToConstant: 72),
         ])
 
         let stack = UIStackView(arrangedSubviews: [band, micArea, keyRow])
@@ -212,7 +239,7 @@ final class KeyboardView: UIView {
         return configuration
     }
 
-    private static func makeKey(color: UIColor) -> UIButton {
+    static func makeKey(color: UIColor) -> UIButton {
         let button = UIButton(type: .system)
         button.backgroundColor = color
         button.tintColor = .label
