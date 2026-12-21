@@ -38,11 +38,12 @@ enum InputHistory {
 
     // MARK: - 書く（キーボード）
 
-    /// 入力した文を記録する。空の文（フィラーだけだった）は数えない
-    static func record(text: String, raw: String, at date: Date = Date()) {
-        guard !text.isEmpty else { return }
+    /// 入力した文を記録し、履歴に残したときはその ID を返す。空の文（フィラーだけだった）は数えない
+    @discardableResult
+    static func record(text: String, raw: String, at date: Date = Date()) -> UUID? {
+        guard !text.isEmpty else { return nil }
         addToStats(characters: text.count, at: date)
-        guard isEnabled, let directory = directory() else { return }
+        guard isEnabled, let directory = directory() else { return nil }
         let entry = HistoryEntry(id: UUID(), date: date, text: text, raw: raw == text ? nil : raw)
         let name = "\(Int64(date.timeIntervalSince1970 * 1000))-\(entry.id.uuidString).json"
         do {
@@ -51,9 +52,23 @@ enum InputHistory {
                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             SharedLog.add("history", "履歴を保存できませんでした: \(error.localizedDescription)")
-            return
+            return nil
         }
         prune(in: directory)
+        return entry.id
+    }
+
+    /// 「整形前に戻す」で入力欄の文を認識結果に置き換えたとき、記録も認識結果に合わせる
+    static func revertToRaw(_ id: UUID?, from text: String, to raw: String) {
+        addToStats(characters: raw.count - text.count, at: Date(), counted: false)
+        guard let id, let directory = directory(),
+              let name = fileNames(in: directory).first(where: { $0.contains(id.uuidString) }) else { return }
+        let url = directory.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url),
+              let entry = try? JSONDecoder().decode(HistoryEntry.self, from: data),
+              let updated = try? JSONEncoder().encode(HistoryEntry(id: entry.id, date: entry.date, text: raw, raw: nil))
+        else { return }
+        try? updated.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     // MARK: - 読む・消す（本体アプリ）
@@ -95,11 +110,11 @@ enum InputHistory {
         return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
     }
 
-    private static func addToStats(characters: Int, at date: Date) {
+    private static func addToStats(characters: Int, at date: Date, counted: Bool = true) {
         var all = stats
         let key = dayKey(for: date)
-        all[key, default: DayStat()].count += 1
-        all[key, default: DayStat()].characters += characters
+        if counted { all[key, default: DayStat()].count += 1 }
+        all[key, default: DayStat()].characters = max(0, all[key, default: DayStat()].characters + characters)
         // 古い日を落とす。キーは yyyy-MM-dd なので文字列の順が日付の順
         let kept = all.keys.sorted().suffix(statDays)
         all = all.filter { kept.contains($0.key) }

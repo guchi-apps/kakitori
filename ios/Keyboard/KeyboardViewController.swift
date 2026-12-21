@@ -34,6 +34,8 @@ final class KeyboardViewController: UIInputViewController {
     private var lastInserted: String?
     /// 整形で文が変わったときの認識結果。「整形前に戻す」の対象
     private var restorableRaw: String?
+    /// 直前の入力を残した履歴の ID。「整形前に戻す」で記録も書き換える
+    private var lastHistoryID: UUID?
     /// 整形を待っている認識結果と、その通信
     private var pendingRaw: String?
     private var polishTask: Task<Void, Never>?
@@ -349,7 +351,7 @@ final class KeyboardViewController: UIInputViewController {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         if !text.isEmpty { textDocumentProxy.insertText(text) }
         // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
-        InputHistory.record(text: text, raw: raw)
+        lastHistoryID = InputHistory.record(text: text, raw: raw)
         held = nil
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
@@ -400,6 +402,12 @@ final class KeyboardViewController: UIInputViewController {
         if text.isEmpty || isBeforeCursor(text) {
             for _ in 0..<text.count { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(raw)
+            // フィラーだけとして何も入れなかった文は記録していないので、ここで初めて記録する
+            if text.isEmpty {
+                lastHistoryID = InputHistory.record(text: raw, raw: raw)
+            } else {
+                InputHistory.revertToRaw(lastHistoryID, from: text, to: raw)
+            }
             lastInserted = raw
             notice = "整形前の文に戻しました"
         } else {

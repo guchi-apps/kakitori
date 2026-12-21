@@ -23,6 +23,8 @@ struct HomeView: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
 
+            if state.historyEnabled && !state.historyNoticeSeen { HistoryNoticeCard() }
+
             if pending > 0 { SetupCard() }
 
             ManuscriptCard(characters: today.characters, count: today.count, entries: state.todayEntries)
@@ -204,6 +206,31 @@ private struct SetupCard: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.subtext)
                     .padding(.top, 8)
+            }
+        }
+        .card(padding: 14)
+    }
+}
+
+// MARK: - 履歴の案内
+
+private struct HistoryNoticeCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
+            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。外部へは送りません。残したくないときは設定で止められます。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+            HStack(spacing: 8) {
+                Button("わかった") { state.historyNoticeSeen = true }
+                    .buttonStyle(AccentButtonStyle())
+                Button("設定を開く") {
+                    state.historyNoticeSeen = true
+                    state.tab = .settings
+                }
+                .buttonStyle(AccentButtonStyle(prominent: false))
             }
         }
         .card(padding: 14)

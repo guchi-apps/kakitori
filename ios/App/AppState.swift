@@ -28,6 +28,11 @@ final class AppState {
         didSet { InputHistory.isEnabled = historyEnabled }
     }
 
+    /// 「入力した文を残す」の案内を見たか。初期値がオンなので、気づかないまま溜まらないよう一度だけ出す
+    var historyNoticeSeen = UserDefaults.standard.bool(forKey: "historyNoticeSeen") {
+        didSet { UserDefaults.standard.set(historyNoticeSeen, forKey: "historyNoticeSeen") }
+    }
+
     private(set) var hasAPIKey = false
     private(set) var micGranted = false
     private(set) var speechGranted = false
