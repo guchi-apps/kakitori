@@ -4,9 +4,9 @@ import Foundation
 struct HistoryEntry: Codable, Identifiable, Hashable {
     let id: UUID
     let date: Date
-    /// 入力した文（整形したときは整形後）
+    /// 入力した文（整形や単語帳で直したときは直した後）
     let text: String
-    /// 整形で文が変わったときの認識結果。変わっていなければ nil
+    /// 整形や単語帳で文が変わったときの認識結果。変わっていなければ nil
     let raw: String?
 }
 

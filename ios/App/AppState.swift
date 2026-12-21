@@ -40,6 +40,10 @@ final class AppState {
     /// 新しい順
     private(set) var entries: [HistoryEntry] = []
     private(set) var stats: [String: DayStat] = [:]
+    private(set) var words: [DictionaryWord] = []
+    private(set) var dismissedWords: [String] = []
+    /// 履歴から出す単語帳の候補
+    private(set) var candidates: [String] = []
 
     let speechModel = SpeechModel()
 
@@ -47,6 +51,7 @@ final class AppState {
         refreshStatus()
         entries = InputHistory.load()
         stats = InputHistory.stats
+        refreshDictionary()
         await speechModel.refresh()
     }
 
@@ -71,6 +76,41 @@ final class AppState {
     func deleteAllHistory() {
         InputHistory.deleteAll()
         entries = []
+    }
+
+    // MARK: - 単語帳
+
+    func refreshDictionary() {
+        words = WordDictionary.words
+        dismissedWords = WordDictionary.dismissed
+        candidates = WordDictionary.candidates(from: entries.map(\.text), words: words, dismissed: dismissedWords)
+    }
+
+    /// 同じ ID があれば置き換え、無ければ足す
+    func saveWord(_ word: DictionaryWord) {
+        var all = WordDictionary.words
+        if let index = all.firstIndex(where: { $0.id == word.id }) {
+            all[index] = word
+        } else if all.count < WordDictionary.limit {
+            all.append(word)
+        }
+        WordDictionary.words = all
+        refreshDictionary()
+    }
+
+    func deleteWord(_ word: DictionaryWord) {
+        WordDictionary.words = WordDictionary.words.filter { $0.id != word.id }
+        refreshDictionary()
+    }
+
+    func dismissCandidate(_ word: String) {
+        WordDictionary.dismissed += [word]
+        refreshDictionary()
+    }
+
+    func restoreCandidates() {
+        WordDictionary.dismissed = []
+        refreshDictionary()
     }
 
     // MARK: - 準備

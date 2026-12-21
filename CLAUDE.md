@@ -43,6 +43,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
   - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
+  - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
