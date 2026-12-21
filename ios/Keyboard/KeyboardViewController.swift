@@ -45,6 +45,11 @@ final class KeyboardViewController: UIInputViewController {
     private var isOnScreen = false
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
+    /// 画面から外れたまま録音を続けられる長さ。止める手段が見えないので、超えたら確定して保留する
+    private var offScreenTimer: Timer?
+    private static let offScreenLimit: TimeInterval = 60
+    /// false にすると、画面から外れた時点で録音を止めて確定する（実機で背面の録音が続かなかったときの切り替え用）
+    private static let keepsRecordingOffScreen = true
     private var haptic: UIImpactFeedbackGenerator?
 
     // 録音と文字起こし
@@ -82,6 +87,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isOnScreen = true
+        offScreenTimer?.invalidate()
+        offScreenTimer = nil
         talkMode = TalkMode.current
         notice = nil
         applyKeyboardAppearance()
@@ -102,8 +109,15 @@ final class KeyboardViewController: UIInputViewController {
         lastInserted = nil
         restorableRaw = nil
         // 録音・文字起こしは止めない。アプリを切り替えても続け、確定した文は戻ったときに入れる
-        if phase != .idle {
+        if phase == .opening || phase == .recording {
+            guard Self.keepsRecordingOffScreen else { return webCapture.stop() }
             SharedLog.add("web", "画面から外れたが録音を続ける（phase=\(phase)、録音中=\(webCapture.isCapturing)）")
+            offScreenTimer = Timer.scheduledTimer(withTimeInterval: Self.offScreenLimit, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    SharedLog.add("web", "画面外の録音が上限に達したため確定")
+                    self?.webCapture.stop()
+                }
+            }
         }
     }
 
