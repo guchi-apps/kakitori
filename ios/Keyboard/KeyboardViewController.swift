@@ -206,6 +206,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func webCaptureEnded(_ reason: String) {
+        // 画面外で録音が自然に終わったときも、残った60秒タイマーが後で stop() を呼ばないようにする
+        offScreenTimer?.invalidate()
+        offScreenTimer = nil
         SharedLog.add("web", String(format: "⏹ 終了(%@) %.1f秒 rms最大=%.3f",
                                     reason, Double(webSamples) / WebAudioCapture.sampleRate, webPeakRMS))
         switch phase {
