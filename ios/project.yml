@@ -9,7 +9,6 @@ settings:
     BUNDLE_PREFIX: "com.guchi.kakitori"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
-    TARGETED_DEVICE_FAMILY: "1"
     # 版番号の正はルートの version.json。ios/scripts/install-on-iphone.sh がビルド時に MARKETING_VERSION を渡す
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
@@ -21,6 +20,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX)
+        # iPhone 専用。プロジェクト全体の settings に書くと、XcodeGen がターゲットに書く既定値 1,2 に上書きされる
+        TARGETED_DEVICE_FAMILY: "1"
         # TestFlight へ上げるにはアイコンが要る（App/Assets.xcassets。仮のアイコン）
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
@@ -53,6 +54,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).keyboard
+        TARGETED_DEVICE_FAMILY: "1"
     info:
       path: Keyboard/Info.plist
       properties:

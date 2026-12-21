@@ -2,6 +2,7 @@
 """Linux（CI・サブPC）でもできる軽い点検。ビルドの代わりにはならない。
 
 - ios/project.yml が YAML として読め、各ターゲットの sources が実在する
+- 各ターゲットが iPhone 専用（TARGETED_DEVICE_FAMILY はターゲットに書かないと効かない）
 - 取り込んだ MIT ライセンスのコードの出典表記が残っている
 - API キーらしき文字列がソースに入っていない
 - サーバーで認識する API（音声が端末の外へ出る経路）が Swift に入っていない
@@ -28,6 +29,9 @@ targets = spec.get("targets") or {}
 if not targets:
     errors.append("project.yml に targets がありません")
 for name, target in targets.items():
+    base = (target.get("settings") or {}).get("base") or {}
+    if str(base.get("TARGETED_DEVICE_FAMILY")) != "1":
+        errors.append(f'ターゲット {name} の settings.base に TARGETED_DEVICE_FAMILY: "1" がありません')
     for source in target.get("sources") or []:
         path = source if isinstance(source, str) else source.get("path", "")
         if not (IOS / path).is_dir():
