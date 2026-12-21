@@ -16,6 +16,17 @@ struct SettingsView: View {
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
 
+            SectionTitle("単語帳")
+            NavigationLink {
+                DictionaryView()
+            } label: {
+                CardRow(title: "よく使う単語", divider: false) { Text("\(state.words.count)語 ›") }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .card(padding: 2)
+            SectionNote("固有名詞などを登録すると、音声入力で正しい表記になりやすくなります")
+
             SectionTitle("整形（Claude API）")
             VStack(spacing: 0) {
                 CardRow(title: "話した文を整えて入力", divider: false) {
@@ -30,7 +41,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。3秒以内に返らないときは、そのまま入力します。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。3秒以内に返らないときは、そのまま入力します。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {
@@ -71,6 +82,10 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
                 NavigationLink { LogView() } label: {
                     CardRow(title: "ログ") { Text("›") }.contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                NavigationLink { LicenseView() } label: {
+                    CardRow(title: "ライセンス") { Text("›") }.contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
@@ -218,6 +233,29 @@ private struct SetupGuideView: View {
 
     private func step(_ text: String) -> some View {
         Text(text).foregroundStyle(Theme.ink).card()
+    }
+}
+
+// MARK: - ライセンス
+
+private struct LicenseView: View {
+    private let text = Bundle.main.url(forResource: "Licenses", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+
+    var body: some View {
+        ScrollView {
+            // 長いので、1 つの Text にまとめず段落ごとに遅延して描く
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
+                    Text(paragraph)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+        }
+        .themedSubpage("ライセンス")
     }
 }
 

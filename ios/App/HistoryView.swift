@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 入力した文を日付ごとに並べる。行を押すと整形前の文と、コピー・共有・削除が出る
+/// 入力した文を日付ごとに並べる。行を押すと認識結果と、コピー・共有・削除が出る
 struct HistoryView: View {
     @Environment(AppState.self) private var state
     @State private var expanded: HistoryEntry.ID?
@@ -86,10 +86,10 @@ struct HistoryView: View {
                 .contentShape(.rect)
                 .onTapGesture { expanded = expanded == entry.id ? nil : entry.id }
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint(expanded == entry.id ? "閉じます" : "整形前の文と操作を出します")
+                .accessibilityHint(expanded == entry.id ? "閉じます" : "認識結果と操作を出します")
             if expanded == entry.id {
                 if let raw = entry.raw {
-                    Text("整形前: \(raw)")
+                    Text("認識結果: \(raw)")
                         .font(.footnote)
                         .foregroundStyle(Theme.subtext)
                         .padding(.vertical, 9)

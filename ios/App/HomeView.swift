@@ -276,7 +276,7 @@ private struct RecentCard: View {
     }
 }
 
-/// 時刻・文字数・整形済みの印と、入力した文。ホームと履歴で使う
+/// 時刻・文字数・修正ありの印（整形か単語帳で認識結果から変わった）と、入力した文。ホームと履歴で使う
 struct EntryText: View {
     let entry: HistoryEntry
     var showsDivider = false
@@ -289,7 +289,7 @@ struct EntryText: View {
                     Text(DateText.time(entry.date))
                     Text("\(entry.text.count)文字")
                     if entry.raw != nil {
-                        Text("整形済み").fontWeight(.semibold).foregroundStyle(Theme.tint)
+                        Text("修正あり").fontWeight(.semibold).foregroundStyle(Theme.tint)
                     }
                 }
                 .font(.caption)

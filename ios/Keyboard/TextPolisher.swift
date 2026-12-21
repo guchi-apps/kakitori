@@ -44,7 +44,7 @@ enum TextPolisher {
     }
 
     /// 整えた文を返す。フィラーだけの入力では空文字になる
-    static func polish(_ transcript: String, apiKey: String) async throws -> String {
+    static func polish(_ transcript: String, words: [DictionaryWord], apiKey: String) async throws -> String {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -55,7 +55,7 @@ enum TextPolisher {
             "max_tokens": 1024,
             "output_config": ["effort": "low"],
             "thinking": ["type": "between_tools"],
-            "system": prompt,
+            "system": prompt + dictionarySection(words),
             "messages": [["role": "user", "content": "<transcript>\(transcript)</transcript>"]],
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -79,6 +79,21 @@ enum TextPolisher {
             .compactMap(\.text)
             .joined()
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 単語帳の一覧。単語が無ければ何も足さず、評価した指示のまま送る
+    private static func dictionarySection(_ words: [DictionaryWord]) -> String {
+        guard !words.isEmpty else { return "" }
+        let list = words.map { entry in
+            entry.aliases.isEmpty ? "- \(entry.word)"
+                : "- \(entry.word)（誤認識の例: \(entry.aliases.joined(separator: "、"))）"
+        }.joined(separator: "\n")
+        return """
+
+
+        ユーザーの単語帳を以下に示します。transcript に、この中の語を音声認識が聞き間違えたと分かる箇所があれば、単語帳の表記にしてください。該当しない語を無理に当てはめたり、単語帳の語を足したりしないでください。
+        \(list)
+        """
     }
 
     /// eval/prompts/rules.txt と同じ文面（ios/scripts/check-project.py が一致を確かめる）
