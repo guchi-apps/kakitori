@@ -47,8 +47,8 @@ final class KeyboardView: UIView {
             bandLabel.font = .systemFont(ofSize: 13)
             bandLabel.textColor = .secondaryLabel
         case .cue:
-            bandLabel.font = .boldSystemFont(ofSize: 17)
-            bandLabel.textColor = .systemRed
+            bandLabel.font = .systemFont(ofSize: 15)
+            bandLabel.textColor = .secondaryLabel
         case .transcript:
             bandLabel.font = .systemFont(ofSize: 15)
             bandLabel.textColor = .label
@@ -78,12 +78,23 @@ final class KeyboardView: UIView {
             configuration.baseBackgroundColor = Self.functionKeyColor
             configuration.baseForegroundColor = .label
         case .recording:
-            configuration.baseBackgroundColor = .systemRed
+            configuration.baseBackgroundColor = .systemGray
             configuration.baseForegroundColor = .white
         }
         micButton.configuration = configuration
+        micButton.accessibilityLabel = title
+        if style != .recording { setLevel(0) }
         innerRing.isHidden = style != .recording
         outerRing.isHidden = style != .recording
+    }
+
+    /// マイクに入っている音の大きさ（0...1）に合わせて、ボタン周りの波紋を広げる
+    func setLevel(_ level: CGFloat) {
+        let level = min(max(level, 0), 1)
+        UIView.animate(withDuration: 0.1, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.innerRing.transform = CGAffineTransform(scaleX: 1 + level * 0.06, y: 1 + level * 0.18)
+            self.outerRing.transform = CGAffineTransform(scaleX: 1 + level * 0.12, y: 1 + level * 0.36)
+        }
     }
 
     // MARK: - 組み立て
@@ -217,7 +228,7 @@ final class KeyboardView: UIView {
 
     private static func makeRing(alpha: CGFloat, cornerRadius: CGFloat) -> UIView {
         let ring = UIView()
-        ring.backgroundColor = UIColor.systemRed.withAlphaComponent(alpha)
+        ring.backgroundColor = UIColor.systemGray.withAlphaComponent(alpha)
         ring.layer.cornerRadius = cornerRadius
         ring.isUserInteractionEnabled = false
         ring.isHidden = true
