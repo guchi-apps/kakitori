@@ -39,7 +39,9 @@ final class KeyboardViewController: UIInputViewController {
     private var polishTask: Task<Void, Never>?
     private var pendingTarget: InsertionTarget?
     /// 入力先が変わって入れずにいる文。「ここに入力」で入れる
-    private var held: (text: String, raw: String)?
+    private var held: (text: String, raw: String, document: UUID?)?
+    /// 録音を始めた入力欄。画面から外れている間に確定した文を、この欄へ戻ったときに入れる
+    private var recordingDocument: UUID?
     private var isOnScreen = false
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
@@ -83,6 +85,11 @@ final class KeyboardViewController: UIInputViewController {
         talkMode = TalkMode.current
         notice = nil
         applyKeyboardAppearance()
+        // アプリを離れている間に確定した文は、録音を始めた入力欄へ戻ったときに入れる
+        if let held, phase == .idle, held.document == textDocumentProxy.documentIdentifier {
+            SharedLog.add("web", "元の入力欄へ戻ったため、保留していた文を入力")
+            insert(held.text, raw: held.raw, notice: "入力しました（\(held.text.count)文字）")
+        }
         render()
     }
 
@@ -94,7 +101,10 @@ final class KeyboardViewController: UIInputViewController {
         insertPendingRaw()
         lastInserted = nil
         restorableRaw = nil
-        if webCapture.isCapturing { webCapture.stop() }
+        // 録音・文字起こしは止めない。アプリを切り替えても続け、確定した文は戻ったときに入れる
+        if phase != .idle {
+            SharedLog.add("web", "画面から外れたが録音を続ける（phase=\(phase)、録音中=\(webCapture.isCapturing)）")
+        }
     }
 
     override func viewWillLayoutSubviews() {
@@ -146,6 +156,7 @@ final class KeyboardViewController: UIInputViewController {
         webSamples = 0
         webPeakRMS = 0
         webStartedAt = Date()
+        recordingDocument = textDocumentProxy.documentIdentifier
         notice = nil
 
         startTranscriber()
@@ -234,7 +245,9 @@ final class KeyboardViewController: UIInputViewController {
     private func commit(_ text: String) {
         guard !text.isEmpty else { return finishSession(notice: "聞き取れませんでした") }
         // キーボードが閉じかけているときは、待たせずにそのまま入力する
-        guard PolishSetting.isEnabled, isOnScreen else {
+        // 画面から外れている間は、いまの入力欄が録音を始めた欄とは限らない。入れずに持っておく
+        guard isOnScreen else { return holdOffScreen(text) }
+        guard PolishSetting.isEnabled else {
             return insert(text, raw: text, notice: "入力しました（\(text.count)文字）")
         }
         guard let apiKey = APIKeyStore.read() else {
@@ -294,10 +307,19 @@ final class KeyboardViewController: UIInputViewController {
             return insert(text, raw: raw, notice: notice)
         }
         SharedLog.add("polish", "入力先が変わったため保留")
-        held = (text, raw)
+        held = (text, raw, pendingTarget?.document)
         lastInserted = nil
         restorableRaw = nil
         finishSession(notice: "入力先が変わったため、まだ入力していません")
+    }
+
+    /// 画面から外れている間に確定した文を持っておく。録音を始めた入力欄へ戻ると `viewWillAppear` で入る
+    private func holdOffScreen(_ text: String) {
+        SharedLog.add("web", "画面外で確定したため保留（\(text.count)文字）")
+        held = (text, text, recordingDocument)
+        lastInserted = nil
+        restorableRaw = nil
+        finishSession(notice: "戻ったときに入力します")
     }
 
     private func currentTarget() -> InsertionTarget {
