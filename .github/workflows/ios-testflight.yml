@@ -15,6 +15,10 @@ name: iOS TestFlight
 # 書き出した IPA に残っていなければアップロードしない（ios/scripts/entitlements.sh。#51）。
 # 署名済みの IPA は artifact に載せないため、書き出しとアップロードは同じジョブで行う。
 #
+# Xcode: 既定はランナーイメージの標準版。ITMS-90725（2027年4月以降は iOS 27 SDK＝Xcode 27 以降が必須。#72）に備え、
+# リポジトリ変数 KAKITORI_XCODE_VERSION（例 27.0）を設定すると /Applications/Xcode_<版>.app へ切り替える。
+# ランナーのイメージに Xcode 27 が入ったら変数を設定するだけでよい。入っていなければ候補を出して止まる。
+#
 # kakitori は private なので、macOS ランナーの時間は有料枠から引かれる。
 # 再実行: 失敗した run は「Re-run failed jobs」か、同じ sha で workflow_dispatch し直す。
 on:
@@ -96,10 +100,25 @@ jobs:
       BUILD: ${{ needs.detect.outputs.build }}
       NAME: ${{ needs.detect.outputs.name }}
       BUNDLE_ID: ${{ needs.detect.outputs.bundle_id }}
+      XCODE_VERSION: ${{ vars.KAKITORI_XCODE_VERSION }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.detect.outputs.sha }}
+
+      - name: Xcode を選ぶ（KAKITORI_XCODE_VERSION があれば）
+        run: |
+          if [ -n "$XCODE_VERSION" ]; then
+            APP="/Applications/Xcode_${XCODE_VERSION}.app"
+            if [ ! -d "$APP" ]; then
+              echo "::error::$APP がありません。ランナーに入っている Xcode:"
+              ls -d /Applications/Xcode*.app
+              exit 1
+            fi
+            sudo xcode-select -s "$APP"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
 
       - name: 前提の確認（API キー）
         run: |

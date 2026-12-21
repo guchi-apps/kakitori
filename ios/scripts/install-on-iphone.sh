@@ -28,6 +28,10 @@ for cmd in git jq xcodegen xcodebuild xcrun python3; do
   command -v "$cmd" >/dev/null 2>&1 || die "$cmd が見つかりません（このスクリプトは Mac mini 用です。xcodegen は brew install xcodegen）"
 done
 
+# 使う Xcode は xcode-select（または DEVELOPER_DIR）で決まる。2027年4月以降の TestFlight アップロードは
+# iOS 27 SDK（Xcode 27 以降）が必須（ITMS-90725。#72）。実機への直接インストールでは必須ではない。
+echo "Xcode: $(xcodebuild -version | tr '\n' ' ')/ iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo '不明')"
+
 usage() {
   echo "使い方: ios/scripts/install-on-iphone.sh [<iPhoneのデバイスID>]" >&2
   echo "デバイスIDを省略すると、接続中の iPhone が1台ならそれを使い、複数台なら番号で選びます。" >&2
