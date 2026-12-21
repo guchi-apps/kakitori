@@ -84,6 +84,10 @@ struct SettingsView: View {
                     CardRow(title: "ログ") { Text("›") }.contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                NavigationLink { LicenseView() } label: {
+                    CardRow(title: "ライセンス") { Text("›") }.contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
             .card(padding: 2)
             SectionNote("文字起こしは端末内だけで行います。モデルが無いとキーボードで音声入力できません")
@@ -229,6 +233,29 @@ private struct SetupGuideView: View {
 
     private func step(_ text: String) -> some View {
         Text(text).foregroundStyle(Theme.ink).card()
+    }
+}
+
+// MARK: - ライセンス
+
+private struct LicenseView: View {
+    private let text = Bundle.main.url(forResource: "Licenses", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+
+    var body: some View {
+        ScrollView {
+            // 長いので、1 つの Text にまとめず段落ごとに遅延して描く
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
+                    Text(paragraph)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+        }
+        .themedSubpage("ライセンス")
     }
 }
 

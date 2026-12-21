@@ -2,7 +2,7 @@ import AVFoundation
 import Speech
 import UIKit
 
-/// 音声入力キーボード。
+/// 音声入力キーボード。声の面のほかに、かな（フリック）・英字・数字の面へ切り替えられる。
 /// キーボード内の見えない WKWebView を使って録音し、その場で文字起こしして入力する。本体アプリは使わない。
 final class KeyboardViewController: UIInputViewController {
     private enum Phase {
@@ -26,6 +26,13 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private let keyboardView = KeyboardView()
+    private let kanaPad = FlickPadView(kind: .kana)
+    private let numberPad = FlickPadView(kind: .number)
+    private let alphabetView = AlphabetKeyboardView()
+    private let composer = KanaComposer()
+    private var composingDocument: UUID?
+    /// 最後に使った面。フルアクセスが無くても覚えられるように、拡張の中に保存する
+    private static let faceKey = "keyboardFace"
     private var phase = Phase.idle
     private var talkMode = TalkMode.tap
     /// アイドルのときに帯へ出す案内。nil なら操作方法を出す
@@ -96,6 +103,9 @@ final class KeyboardViewController: UIInputViewController {
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
         if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()
+        // 録音中や入れていない文があるときは、声の面を出す
+        let saved = UserDefaults.standard.string(forKey: Self.faceKey).flatMap(KeyboardFace.init) ?? .voice
+        showFace(phase == .idle && held == nil ? saved : .voice)
         // アプリを離れている間に確定した文は、録音を始めた入力欄へ戻ったときに入れる
         if let held, phase == .idle, held.document == textDocumentProxy.documentIdentifier {
             SharedLog.add("web", "元の入力欄へ戻ったため、保留していた文を入力")
@@ -107,6 +117,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopDeleting()
+        finishComposition()
         isOnScreen = false
         // 整形を待っている間に閉じられたら、認識結果が消えないよう先に入力する
         insertPendingRaw()
@@ -127,12 +138,133 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        keyboardView.globeButton.isHidden = !needsInputModeSwitchKey
+        for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
+                       alphabetView.globeButton] {
+            button.isHidden = !needsInputModeSwitchKey
+        }
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        composer.releaseConverter()
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         applyKeyboardAppearance()
+        // 別の入力欄へ移った・アプリが欄を空にした（送信など）ときは、入力中の読みを捨てる
+        if !composer.isEmpty,
+           composingDocument != textDocumentProxy.documentIdentifier || !textDocumentProxy.hasText {
+            composer.clear()
+            renderCandidates()
+        }
+    }
+
+    // MARK: - 面の切り替えと手入力
+
+    private func showFace(_ face: KeyboardFace) {
+        keyboardView.isHidden = face != .voice
+        kanaPad.isHidden = face != .kana
+        numberPad.isHidden = face != .number
+        alphabetView.isHidden = face != .alphabet
+    }
+
+    private func switchFace(_ face: KeyboardFace) {
+        // 録音・整形の途中は、状態が見える声の面から動かさない
+        guard phase == .idle else { return }
+        stopDeleting()
+        finishComposition()
+        forgetLastInserted()
+        // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
+        if face == .voice { composer.releaseConverter() }
+        showFace(face)
+        if face != .number { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+    }
+
+    private func perform(_ action: KeyAction) {
+        switch action {
+        case .kana(let character, let toggled):
+            typeKana(character, toggled: toggled)
+        case .text(let text):
+            type(text)
+        case .deleteDown:
+            deleteTouchDown()
+        case .deleteUp:
+            stopDeleting()
+        case .space:
+            if composer.isEmpty {
+                type(" ")
+            } else {
+                composer.selectNext()
+                showComposition()
+            }
+        case .enter:
+            if composer.isEmpty { type("\n") } else { confirmComposition() }
+        case .cursor(let offset):
+            // 入力中は読みの中を動かさない（▶ は連打を区切るだけ）
+            if composer.isEmpty { textDocumentProxy.adjustTextPosition(byCharacterOffset: offset) }
+        case .modify:
+            guard let last = composer.reading.last else { return type("^_^") }
+            guard composer.selected == nil, let next = KanaModifier.next(of: last) else { return }
+            composer.replaceLast(with: next)
+            showComposition()
+        case .switchFace(let face):
+            switchFace(face)
+        }
+    }
+
+    private func typeKana(_ character: String, toggled: Bool) {
+        // 読みが無いときの句読点や括弧は、変換せずにそのまま入れる
+        if composer.isEmpty, "、。？！…「」".contains(character) {
+            if toggled { textDocumentProxy.deleteBackward() }
+            return type(character)
+        }
+        forgetLastInserted()
+        if composer.selected != nil { confirmComposition() }
+        composingDocument = textDocumentProxy.documentIdentifier
+        if toggled, !composer.isEmpty {
+            composer.replaceLast(with: character)
+        } else {
+            composer.append(character)
+        }
+        showComposition()
+    }
+
+    /// 候補を確定する。読みが余れば、続けて入力中にする
+    private func selectCandidate(_ index: Int) {
+        guard composer.candidates.indices.contains(index) else { return }
+        kanaPad.endToggle()
+        let text = composer.commit(composer.candidates[index])
+        textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
+        textDocumentProxy.unmarkText()
+        if composer.isEmpty { renderCandidates() } else { showComposition() }
+    }
+
+    /// 「確定」。候補を選んでいればそれを、いなければ読みのまま入れる
+    private func confirmComposition() {
+        if let selected = composer.selected { return selectCandidate(selected) }
+        finishComposition()
+    }
+
+    /// 入力欄に出ている文字列をそのまま確定する
+    private func finishComposition() {
+        guard !composer.isEmpty else { return }
+        textDocumentProxy.unmarkText()
+        composer.clear()
+        kanaPad.endToggle()
+        renderCandidates()
+    }
+
+    private func showComposition() {
+        let text = composer.display
+        textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
+        if text.isEmpty { textDocumentProxy.unmarkText() }
+        renderCandidates()
+    }
+
+    private func renderCandidates() {
+        kanaPad.showCandidates(composer.candidates.map(\.text), selected: composer.selected,
+                               composing: !composer.isEmpty)
     }
 
     // MARK: - 話すボタン
@@ -442,15 +574,21 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func deleteTouchDown() {
         stopDeleting()
         insertPendingRaw()
-        textDocumentProxy.deleteBackward()
+        deleteOnce()
         forgetLastInserted()
         deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.textDocumentProxy.deleteBackward() }
+                    MainActor.assumeIsolated { self?.deleteOnce() }
                 }
             }
         }
+    }
+
+    private func deleteOnce() {
+        guard !composer.isEmpty else { return textDocumentProxy.deleteBackward() }
+        composer.deleteLast()
+        showComposition()
     }
 
     @objc private func stopDeleting() {
@@ -499,6 +637,8 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showBand(pending?.text ?? "", style: .settled)
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
+        keyboardView.kanaButton.isEnabled = phase == .idle
+        keyboardView.alphabetButton.isEnabled = phase == .idle
         keyboardView.undoButton.isEnabled = phase == .idle && lastInserted?.isEmpty == false
         keyboardView.restoreButton.configuration?.title = held == nil ? "整形前に戻す" : "ここに入力"
         keyboardView.restoreButton.isHidden = phase != .idle || (held == nil && restorableRaw == nil)
@@ -515,14 +655,17 @@ final class KeyboardViewController: UIInputViewController {
         guard let root = inputView else { return }
         root.allowsSelfSizing = true
 
-        keyboardView.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(keyboardView)
-        NSLayoutConstraint.activate([
-            keyboardView.topAnchor.constraint(equalTo: root.topAnchor),
-            keyboardView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            keyboardView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            keyboardView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-        ])
+        for view in [keyboardView, kanaPad, numberPad, alphabetView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: root.topAnchor),
+                view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+                view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            ])
+        }
+        showFace(.voice)
         let height = root.heightAnchor.constraint(equalToConstant: KeyboardView.height)
         height.priority = UILayoutPriority(999)
         height.isActive = true
@@ -534,8 +677,18 @@ final class KeyboardViewController: UIInputViewController {
 
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
-        keyboardView.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)),
-                                           for: .allTouchEvents)
+        for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
+                       alphabetView.globeButton] {
+            button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        }
+        kanaPad.onAction = { [weak self] in self?.perform($0) }
+        numberPad.onAction = { [weak self] in self?.perform($0) }
+        alphabetView.onAction = { [weak self] in self?.perform($0) }
+        kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
+        keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
+                                          for: .touchUpInside)
+        keyboardView.alphabetButton.addAction(UIAction { [weak self] _ in self?.switchFace(.alphabet) },
+                                              for: .touchUpInside)
         keyboardView.spaceButton.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
         keyboardView.returnButton.addTarget(self, action: #selector(returnTapped), for: .touchUpInside)
         keyboardView.deleteButton.addTarget(self, action: #selector(deleteTouchDown), for: .touchDown)
