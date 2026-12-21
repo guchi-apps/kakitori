@@ -1,0 +1,252 @@
+import Combine
+import Security
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppState.self) private var state
+    @State private var confirmingDeleteAll = false
+
+    var body: some View {
+        @Bindable var state = state
+        ThemedScreen {
+            GlassHeader(title: "設定")
+        } content: {
+            SectionTitle("話し方")
+            TalkModePicker(selection: $state.talkMode)
+                .card(padding: 12)
+            SectionNote("キーボードを次に開いたときから反映されます")
+
+            SectionTitle("整形（Claude API）")
+            VStack(spacing: 0) {
+                CardRow(title: "話した文を整えて入力", divider: false) {
+                    Toggle("", isOn: $state.polishEnabled).labelsHidden().tint(Theme.accent)
+                }
+                NavigationLink {
+                    APIKeyView()
+                } label: {
+                    CardRow(title: "APIキー") { Text(state.hasAPIKey ? "保存済み ›" : "未設定 ›") }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .card(padding: 2)
+            SectionNote("オンにすると、認識した文字（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。3秒以内に返らないときは、そのまま入力します。")
+
+            SectionTitle("履歴")
+            VStack(spacing: 0) {
+                CardRow(title: "入力した文を残す", divider: false) {
+                    Toggle("", isOn: $state.historyEnabled).labelsHidden().tint(Theme.accent)
+                }
+                Button {
+                    confirmingDeleteAll = true
+                } label: {
+                    VStack(spacing: 0) {
+                        Theme.line.frame(height: 1)
+                        Text("履歴をすべて削除")
+                            .foregroundStyle(Theme.danger)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(state.entries.isEmpty)
+                .opacity(state.entries.isEmpty ? 0.5 : 1)
+            }
+            .card(padding: 2)
+            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。オフにしても、ホームの文字数と回数は数えます。")
+
+            SectionTitle("準備")
+            VStack(spacing: 0) {
+                CardRow(title: "マイク・音声認識", divider: false) {
+                    if state.micGranted && state.speechGranted {
+                        Text("許可済み")
+                    } else {
+                        Button("許可する") { state.requestPermissions() }.buttonStyle(AccentButtonStyle())
+                    }
+                }
+                CardRow(title: "日本語の認識モデル") { SpeechModelStatus(model: state.speechModel) }
+                NavigationLink { SetupGuideView() } label: {
+                    CardRow(title: "キーボードの追加手順") { Text("›") }.contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                NavigationLink { LogView() } label: {
+                    CardRow(title: "ログ") { Text("›") }.contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .card(padding: 2)
+            SectionNote("文字起こしは端末内だけで行います。モデルが無いとキーボードで音声入力できません")
+
+            Text("kakitori \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+        }
+        .confirmationDialog("履歴をすべて削除しますか？", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
+            Button("すべて削除", role: .destructive) { state.deleteAllHistory() }
+        } message: {
+            Text("\(state.entries.count)件の文を消します。元に戻せません。ホームの文字数と回数は残ります。")
+        }
+    }
+}
+
+/// 山吹の 2 択
+private struct TalkModePicker: View {
+    @Binding var selection: TalkMode
+
+    var body: some View {
+        HStack(spacing: 0) {
+            option(.tap, "タップで開始・停止")
+            option(.hold, "長押しで話す")
+        }
+        .padding(3)
+        .background(Theme.muted, in: .capsule)
+    }
+
+    private func option(_ mode: TalkMode, _ title: String) -> some View {
+        let selected = selection == mode
+        return Button {
+            selection = mode
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(selected ? Theme.accent : .clear, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SpeechModelStatus: View {
+    let model: SpeechModel
+
+    var body: some View {
+        switch model.state {
+        case .checking:
+            Text("確認中…")
+        case .unsupported:
+            Text("この端末は非対応")
+        case .notInstalled:
+            downloadButton("ダウンロード")
+        case .downloading(let fraction):
+            ProgressView(value: min(max(fraction, 0), 1)).frame(width: 100).tint(Theme.accent)
+        case .installed:
+            Text("用意できています")
+        case .failed:
+            downloadButton("もう一度")
+        }
+    }
+
+    private func downloadButton(_ title: String) -> some View {
+        Button(title) { Task { await model.download() } }.buttonStyle(AccentButtonStyle())
+    }
+}
+
+// MARK: - APIキー
+
+private struct APIKeyView: View {
+    @Environment(AppState.self) private var state
+    @State private var input = ""
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("状態", value: state.hasAPIKey ? "保存済み" : "未設定")
+                SecureField("新しいキーを貼り付け", text: $input)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("キーを保存") { save() }
+                    .disabled(trimmed.isEmpty)
+                if state.hasAPIKey {
+                    Button("キーを削除", role: .destructive) { delete() }
+                }
+                if let error {
+                    Text(error).foregroundStyle(Theme.danger)
+                }
+            } footer: {
+                Text("キーはこの iPhone のキーチェーンに保存し、キーボードと共有します。画面やログには出しません。")
+            }
+            .listRowBackground(Theme.card)
+        }
+        .tint(Theme.tint)
+        .themedSubpage("APIキー")
+    }
+
+    private var trimmed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save() {
+        let status = APIKeyStore.save(trimmed)
+        if status == errSecSuccess {
+            input = ""
+            error = nil
+        } else {
+            error = "保存できませんでした（status=\(status)）"
+        }
+        state.refreshStatus()
+    }
+
+    private func delete() {
+        let status = APIKeyStore.delete()
+        error = status == errSecSuccess ? nil : "削除できませんでした（status=\(status)）"
+        state.refreshStatus()
+    }
+}
+
+// MARK: - 追加手順
+
+private struct SetupGuideView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                step("マイク・音声認識を許可し、日本語の認識モデルを用意する（設定の「準備」）")
+                step("iPhone の 設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオンにする")
+                step("別のアプリ（メモなど）で kakitori キーボードに切り替え、「話す」ボタンで録音する（使い方は設定の「話し方」で選ぶ）")
+                Text("このアプリを開いておく必要はありません（録音はキーボード内で行います）")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                    .padding(.horizontal, 6)
+            }
+            .padding(18)
+        }
+        .themedSubpage("キーボードの追加手順")
+    }
+
+    private func step(_ text: String) -> some View {
+        Text(text).foregroundStyle(Theme.ink).card()
+    }
+}
+
+// MARK: - ログ
+
+private struct LogView: View {
+    @State private var lines: [String] = []
+    private let refresh = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        List {
+            ForEach(Array(lines.reversed().enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.ink)
+                    .listRowBackground(Theme.card)
+            }
+        }
+        .overlay {
+            if lines.isEmpty { ContentUnavailableView("ログはありません", systemImage: "doc.plaintext") }
+        }
+        .toolbar {
+            Button("消去") {
+                SharedLog.clear()
+                lines = []
+            }
+        }
+        .onAppear { lines = SharedLog.lines }
+        .onReceive(refresh) { _ in lines = SharedLog.lines }
+        .themedSubpage("ログ（新しい順）")
+    }
+}

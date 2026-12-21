@@ -36,7 +36,9 @@ fi
 # SSH 先の実行シェルは Mac の既定ログインシェル（zsh）の非対話モードで、Homebrew の PATH が入らない。
 # xcodegen を見つけられるよう明示する。終了コードをパイプで隠さないよう、ログはファイルへ出す。
 # 出力先（DerivedData）は作業ディレクトリ内に閉じる。iCloud Drive の中に置くと codesign が失敗するため。
-BUILD_CMD="export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; cd '$WORK_DIR/ios' && { xcodegen --quiet && xcodebuild \
+# Xcode は Mac 側の xcode-select で決まる（Xcode 27 へ上げたら Mac mini で `sudo xcode-select -s` する。#72）。
+# 使った版がログで分かるよう、先頭に出す。
+BUILD_CMD="export PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH; xcodebuild -version | tr '\\n' ' '; xcrun --sdk iphonesimulator --show-sdk-version; cd '$WORK_DIR/ios' && { xcodegen --quiet && xcodebuild \
   -project '$PROJECT_NAME.xcodeproj' -scheme '$PROJECT_NAME' -configuration Debug \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath '$WORK_DIR/DerivedData' \

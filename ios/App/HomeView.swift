@@ -1,0 +1,319 @@
+import SwiftUI
+import UIKit
+
+struct HomeView: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let today = state.stat(on: Date())
+        let pending = state.pendingSetupCount
+        ThemedScreen {
+            GlassHeader(title: "kakitori") {
+                HeaderPill(text: pending == 0 ? "準備OK" : "準備 あと\(pending)つ", dot: pending == 0)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DateText.day(Date()))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.subtext)
+                Text(today.characters == 0 ? "今日はまだ白紙です" : "今日は \(today.characters.formatted())文字")
+                    .font(Theme.display(32, relativeTo: .largeTitle))
+                    .foregroundStyle(Theme.ink)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
+
+            if state.historyEnabled && !state.historyNoticeSeen { HistoryNoticeCard() }
+
+            if pending > 0 { SetupCard() }
+
+            ManuscriptCard(characters: today.characters, count: today.count, entries: state.todayEntries)
+
+            if state.stats.values.contains(where: { $0.count > 0 }) {
+                WeekCard(days: state.lastSevenDays)
+            }
+
+            HStack(spacing: 12) {
+                SettingTile(label: "話し方", value: state.talkMode == .tap ? "タップで開始・停止" : "長押しで話す")
+                SettingTile(label: "整形", value: !state.polishEnabled ? "オフ" : state.hasAPIKey ? "オン" : "キー未設定")
+            }
+            .onTapGesture { state.tab = .settings }
+
+            if !state.entries.isEmpty { RecentCard(entries: Array(state.entries.prefix(3))) }
+        }
+    }
+}
+
+// MARK: - 原稿用紙
+
+/// 今日話した文字が 1 マス 1 文字で入る、200 字詰めの原稿用紙。200 字を超えると次の 1 枚になる
+private struct ManuscriptCard: View {
+    let characters: Int
+    let count: Int
+    let entries: [HistoryEntry]
+
+    private static let columns = 20
+    private static let rows = 10
+    private static let cells = columns * rows
+
+    var body: some View {
+        let sheet = max(1, Int((Double(characters) / Double(Self.cells)).rounded(.up)))
+        let filled = characters - (sheet - 1) * Self.cells
+        let letters = Self.letters(from: entries, filled: filled)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 4) {
+                ForEach(0..<Self.rows, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0..<Self.columns, id: \.self) { column in
+                            let index = row * Self.columns + column
+                            ManuscriptCell(letter: letters[index], isFilled: index < filled, isCurrent: index == filled)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.grid, lineWidth: 1.5))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("原稿用紙 \(sheet)枚目、\(filled)マス書いてあります")
+
+            HStack {
+                Text(characters == 0 ? "話した文字がここに入ります" : "原稿用紙 \(sheet)枚目")
+                Spacer()
+                Text(characters == 0 ? "200字詰め" : "\(count)回入力")
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.subtext)
+        }
+        .card()
+    }
+
+    /// いまの 1 枚に入る文字。履歴を残していない・消した分は、文字の無い塗りのマスにする
+    private static func letters(from entries: [HistoryEntry], filled: Int) -> [Character?] {
+        let text = entries.map(\.text).joined().map { $0.isNewline ? "　" : $0 }
+        let shown = Array(text.suffix(filled))
+        let blanks = [Character?](repeating: nil, count: filled - shown.count)
+        let rest = [Character?](repeating: nil, count: cells - filled)
+        return blanks + shown.map(Optional.some) + rest
+    }
+}
+
+private struct ManuscriptCell: View {
+    let letter: Character?
+    let isFilled: Bool
+    let isCurrent: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(isCurrent ? Theme.accent : isFilled ? Theme.filled : .clear)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let letter {
+                    Text(String(letter))
+                        .font(Theme.mincho(11.5))
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .overlay(Rectangle().stroke(Theme.grid, lineWidth: 0.6))
+    }
+}
+
+// MARK: - 7日間
+
+private struct WeekCard: View {
+    let days: [DayPoint]
+
+    var body: some View {
+        let most = max(1, days.map(\.stat.characters).max() ?? 1)
+        let total = days.reduce(0) { $0 + $1.stat.characters }
+        VStack(alignment: .leading, spacing: 10) {
+            CardLabel(title: "この7日間", detail: "\(total.formatted())文字")
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(days) { day in
+                    let isToday = Calendar.current.isDateInToday(day.date)
+                    VStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(isToday ? Theme.accent : Theme.muted)
+                            .frame(height: max(4, 56 * CGFloat(day.stat.characters) / CGFloat(most)))
+                        Text(DateText.weekday(day.date))
+                            .font(.caption.weight(isToday ? .semibold : .regular))
+                            .foregroundStyle(isToday ? Theme.ink : Theme.subtext)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(DateText.day(day.date))、\(day.stat.characters)文字")
+                }
+            }
+            .frame(height: 80, alignment: .bottom)
+        }
+        .card()
+    }
+}
+
+// MARK: - 準備
+
+private struct SetupCard: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CardLabel(title: "使い始める準備", detail: nil)
+                .padding(.bottom, 4)
+            CardRow(title: "マイクと音声認識の許可") {
+                if state.micGranted && state.speechGranted {
+                    Text("済み")
+                } else {
+                    Button("許可する") { state.requestPermissions() }.buttonStyle(AccentButtonStyle())
+                }
+            }
+            CardRow(title: "日本語の認識モデル") {
+                switch state.speechModel.state {
+                case .installed:
+                    Text("済み")
+                case .downloading(let fraction):
+                    Text("\(Int(fraction * 100))%")
+                case .checking:
+                    Text("確認中…")
+                case .unsupported:
+                    Text("この端末は非対応")
+                case .notInstalled, .failed:
+                    Button("ダウンロード") { Task { await state.speechModel.download() } }
+                        .buttonStyle(AccentButtonStyle())
+                }
+            }
+            CardRow(title: "キーボードを追加する") {
+                if state.keyboardSeen {
+                    Text("済み")
+                } else {
+                    Button("設定を開く") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .buttonStyle(AccentButtonStyle())
+                }
+            }
+            if state.polishEnabled {
+                CardRow(title: "APIキー（整形に使う）") {
+                    if state.hasAPIKey {
+                        Text("済み")
+                    } else {
+                        Button("入力する") { state.tab = .settings }.buttonStyle(AccentButtonStyle(prominent: false))
+                    }
+                }
+            }
+            if !state.keyboardSeen {
+                Text("設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオンにしてください。一度キーボードを開くと「済み」になります。")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+                    .padding(.top, 8)
+            }
+        }
+        .card(padding: 14)
+    }
+}
+
+// MARK: - 履歴の案内
+
+private struct HistoryNoticeCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
+            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。外部へは送りません。残したくないときは設定で止められます。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+            HStack(spacing: 8) {
+                Button("わかった") { state.historyNoticeSeen = true }
+                    .buttonStyle(AccentButtonStyle())
+                Button("設定を開く") {
+                    state.historyNoticeSeen = true
+                    state.tab = .settings
+                }
+                .buttonStyle(AccentButtonStyle(prominent: false))
+            }
+        }
+        .card(padding: 14)
+    }
+}
+
+// MARK: - 今の設定・最近の入力
+
+private struct SettingTile: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(Theme.subtext)
+            Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+        }
+        .card(padding: 13)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("設定を開きます")
+    }
+}
+
+private struct RecentCard: View {
+    @Environment(AppState.self) private var state
+    let entries: [HistoryEntry]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("最近の入力").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Button("すべて見る") { state.tab = .history }
+                    .font(.footnote)
+                    .foregroundStyle(Theme.tint)
+            }
+            .padding(.bottom, 4)
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                EntryText(entry: entry, showsDivider: index > 0)
+            }
+        }
+        .card(padding: 14)
+    }
+}
+
+/// 時刻・文字数・整形済みの印と、入力した文。ホームと履歴で使う
+struct EntryText: View {
+    let entry: HistoryEntry
+    var showsDivider = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsDivider { Theme.line.frame(height: 1) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    Text(DateText.time(entry.date))
+                    Text("\(entry.text.count)文字")
+                    if entry.raw != nil {
+                        Text("整形済み").fontWeight(.semibold).foregroundStyle(Theme.tint)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.subtext)
+                Text(entry.text)
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 11)
+        }
+    }
+}
+
+struct CardLabel: View {
+    let title: String
+    let detail: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Spacer()
+            if let detail {
+                Text(detail).font(.footnote).foregroundStyle(Theme.subtext)
+            }
+        }
+    }
+}

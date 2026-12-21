@@ -36,6 +36,17 @@ enum PolishSetting {
     }
 }
 
+/// キーボードが使われたか。キーボードを追加済みかを直接調べる公式の方法が無いので、
+/// フルアクセスありで開かれたときにキーボードが印を付け、本体アプリが「準備」の表示に使う
+enum KeyboardUsage {
+    private static let key = "keyboardLastSeen"
+
+    static var lastSeen: Date? {
+        get { AppGroup.defaults?.object(forKey: key) as? Date }
+        set { AppGroup.defaults?.set(newValue, forKey: key) }
+    }
+}
+
 /// 両プロセスから書き込める共有ログ（最新80行）
 enum SharedLog {
     private static let key = "log"

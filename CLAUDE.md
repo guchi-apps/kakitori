@@ -7,6 +7,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
 - develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。方針は `merge-policy: relaxed`（ほかのリポジトリと同じ。#63）。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR は必ず AI レビューにかかるが、それだけでは止まらない。AI レビューで要確認・要修正になった PR は人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる。本番（main）へは IssueDeck の公開画面で人が公開したときだけ入る
 - `main` へ入ると `.github/workflows/ios-testflight.yml` が GitHub の macOS ランナーでビルドし、TestFlight の内部テストグループへ配布する（iPhone は TestFlight の自動アップデートで入れ替わる）。初期設定（App Store Connect へのアプリ登録・内部グループ）は #3。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh`
+- Xcode は ITMS-90725（2027年4月以降は iOS 27 SDK＝Xcode 27 以降でないと TestFlight へ上げられない。#72）に備え、リポジトリ変数 `KAKITORI_XCODE_VERSION`（例 `27.0`）で切り替えられる。ランナーのイメージに Xcode 27 が入ったら設定し、Mac mini も `xcode-select` で上げる
 - アプリアイコン（`ios/App/Assets.xcassets`）は仮のもの。TestFlight へ上げるのに要るので消さない
 
 ## リリース
@@ -38,8 +39,11 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
-- `ios/App/` — 本体アプリ（SwiftUI）。権限のリクエスト、認識モデルのダウンロード、キーボードの追加手順、ログ表示。録音はしない
+- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音はしない
+  - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
+  - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
+  - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
 ## 音声認識は端末内だけ
@@ -53,6 +57,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - バックグラウンドの本体アプリは、無音再生で生かしていても新しくマイクを開けない（`'what'` で拒否）。PiP の小窓が出ていれば開ける
 - キーボード拡張内の `WKWebView` + `getUserMedia` なら、本体アプリも PiP も無しで録音できる。`WKWebView` は表示中のビューに置いたままにする（1×1 pt・透明度 0.01）。HTML は `https://` のベース URL で読み込む
+- 録音中にアプリを切り替えても、キーボードは録音を止めない（#75）。画面外で確定した文は保留し、録音を始めた入力欄へ戻ったときに入れる。ただし背面で録音が続くかは実機で未確認（共有ログの「画面から外れたが録音を続ける」の後に終了理由が出るかで分かる）
 - 元のアプリへ自動で戻る非公開 API（`_systemNavigationAction`）は実機で失敗した
 - キーボードのフルアクセスが必要。マイク・音声認識の許可は本体アプリで取り、キーボードの Info.plist にも利用目的の説明文が要る
 
@@ -66,7 +71,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## 秘密情報
 
 - Claude API のキーをリポジトリ、PR、Issue、ログに残さない。本体アプリで入力して Keychain に保存し、キーボードと共有する（アクセスグループは App Group の ID。`APIKeyStore.swift`）
-- 話した内容（認識結果）は個人的な内容を含む。本番の機能では、共有ログに認識結果を平文で残さない（PoC のログは検証用）
+- 話した内容（認識結果）は個人的な内容を含む。本番の機能では、共有ログに認識結果を平文で残さない（PoC のログは検証用）。履歴は本体アプリで見せるためだけに端末内へ置き、外部へ送らない
 
 ## 手作業の頼み方
 
