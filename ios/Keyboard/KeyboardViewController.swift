@@ -197,6 +197,7 @@ final class KeyboardViewController: UIInputViewController {
         guard frames > 0 else { return }
         webSamples += Int(frames)
         webPeakRMS = max(webPeakRMS, rms)
+        if phase == .recording { keyboardView.setLevel(CGFloat(min(1, rms * 8))) }
         transcriber?.append(data)
     }
 
@@ -468,7 +469,8 @@ final class KeyboardViewController: UIInputViewController {
         case .recording:
             if partialText.isEmpty {
                 keyboardView.showBand("どうぞ、話してください", style: .cue)
-                keyboardView.showMic("話してOK", symbol: "circle.fill", style: .recording)
+                keyboardView.showMic("", symbol: "circle.fill", style: .recording)
+                keyboardView.micButton.accessibilityLabel = "話してOK"
             } else {
                 keyboardView.showBand(partialText, style: .transcript)
                 keyboardView.showMic(hold ? "離すと確定" : "タップで停止", symbol: "stop.fill", style: .recording)
