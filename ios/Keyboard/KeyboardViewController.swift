@@ -32,12 +32,12 @@ final class KeyboardViewController: UIInputViewController {
     private var notice: String?
     /// 直前に音声入力した文。取り消しの対象。フィラーだけで何も入れなかったときは空文字
     private var lastInserted: String?
-    /// 整形で文が変わったときの認識結果。「整形前に戻す」の対象
+    /// 整形や単語帳で文が変わったときの認識結果。「整形前に戻す」の対象
     private var restorableRaw: String?
     /// 直前の入力を残した履歴の ID。「整形前に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
-    /// 整形を待っている認識結果と、その通信
-    private var pendingRaw: String?
+    /// 整形を待っている文（単語帳で置き換えた後の `text` と、認識結果の `raw`）と、その通信
+    private var pending: (text: String, raw: String)?
     private var polishTask: Task<Void, Never>?
     private var pendingTarget: InsertionTarget?
     /// 入力先が変わって入れずにいる文。「ここに入力」で入れる
@@ -263,23 +263,25 @@ final class KeyboardViewController: UIInputViewController {
         transcriber.start()
     }
 
-    /// 確定した文を受け取って録音を終える。設定に応じて整えてから入力する
-    private func commit(_ text: String) {
-        guard !text.isEmpty else { return finishSession(notice: "聞き取れませんでした") }
+    /// 確定した認識結果を受け取って録音を終える。単語帳で直し、設定に応じて整えてから入力する
+    private func commit(_ raw: String) {
+        guard !raw.isEmpty else { return finishSession(notice: "聞き取れませんでした") }
+        let words = WordDictionary.words
+        let text = WordDictionary.apply(raw, words: words)
         // キーボードが閉じかけているときは、待たせずにそのまま入力する
         // 画面から外れている間は、いまの入力欄が録音を始めた欄とは限らない。入れずに持っておく
-        guard isOnScreen else { return holdOffScreen(text) }
+        guard isOnScreen else { return holdOffScreen(text, raw: raw) }
         guard PolishSetting.isEnabled else {
-            return insert(text, raw: text, notice: "入力しました（\(text.count)文字）")
+            return insert(text, raw: raw, notice: "入力しました（\(text.count)文字）")
         }
         guard let apiKey = APIKeyStore.read() else {
-            return insert(text, raw: text, notice: "APIキーが未設定のため、そのまま入力しました")
+            return insert(text, raw: raw, notice: "APIキーが未設定のため、そのまま入力しました")
         }
-        polish(text, apiKey: apiKey)
+        polish(text, raw: raw, words: words, apiKey: apiKey)
     }
 
-    private func polish(_ raw: String, apiKey: String) {
-        pendingRaw = raw
+    private func polish(_ text: String, raw: String, words: [DictionaryWord], apiKey: String) {
+        pending = (text, raw)
         pendingTarget = currentTarget()
         endCapture(next: .polishing)
         render()
@@ -288,39 +290,39 @@ final class KeyboardViewController: UIInputViewController {
         polishTask = Task { @MainActor [weak self] in
             let result: Result<String, Error>
             do {
-                result = .success(try await TextPolisher.polish(raw, apiKey: apiKey))
+                result = .success(try await TextPolisher.polish(text, words: words, apiKey: apiKey))
             } catch {
                 result = .failure(error)
             }
             // 取り消された通信の結果は捨てる（認識結果は入力済み）
             guard let self, !Task.isCancelled else { return }
-            self.pendingRaw = nil
+            self.pending = nil
             self.polishTask = nil
             let ms = Int(Date().timeIntervalSince(startedAt) * 1000)
             switch result {
             case .success(let polished):
                 // 本文は個人的な内容を含むので、ログには文字数だけを残す
-                SharedLog.add("polish", "✅ 整形（\(ms)ms、\(raw.count)→\(polished.count)文字）")
+                SharedLog.add("polish", "✅ 整形（\(ms)ms、\(text.count)→\(polished.count)文字）")
                 let notice = polished.isEmpty ? "フィラーだけだったので入力しませんでした"
-                    : polished == raw ? "入力しました（\(raw.count)文字）"
+                    : polished == text ? "入力しました（\(text.count)文字）"
                     : "整えて入力しました（\(polished.count)文字）"
                 self.deliver(polished, raw: raw, notice: notice)
             case .failure(let error):
                 let failure = error as? TextPolisher.Failure
                 SharedLog.add("polish", "整形失敗（\(ms)ms）: \(failure.map { "\($0)" } ?? "unknown")")
-                self.deliver(raw, raw: raw, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
+                self.deliver(text, raw: raw, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
             }
         }
     }
 
-    /// 整形を待たずに、認識結果をそのまま入力する
+    /// 整形を待たずに、整える前の文を入力する
     private func insertPendingRaw() {
-        guard let raw = pendingRaw else { return }
+        guard let (text, raw) = pending else { return }
         polishTask?.cancel()
         polishTask = nil
-        pendingRaw = nil
+        pending = nil
         SharedLog.add("polish", "整形を中断")
-        deliver(raw, raw: raw, notice: "整形をやめて、そのまま入力しました")
+        deliver(text, raw: raw, notice: "整形をやめて、そのまま入力しました")
     }
 
     /// 整形を待った文を入れる。待つ間に入力先が変わっていたら、別の場所へ入れずに持っておく
@@ -336,9 +338,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 画面から外れている間に確定した文を持っておく。録音を始めた入力欄へ戻ると `viewWillAppear` で入る
-    private func holdOffScreen(_ text: String) {
+    private func holdOffScreen(_ text: String, raw: String) {
         SharedLog.add("web", "画面外で確定したため保留（\(text.count)文字）")
-        held = (text, text, recordingDocument)
+        held = (text, raw, recordingDocument)
         lastInserted = nil
         restorableRaw = nil
         finishSession(notice: "戻ったときに入力します")
@@ -494,7 +496,7 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showBand(partialText.isEmpty ? "変換中…" : partialText, style: .settled)
             keyboardView.showMic("変換中", symbol: nil, style: .busy)
         case .polishing:
-            keyboardView.showBand(pendingRaw ?? "", style: .settled)
+            keyboardView.showBand(pending?.text ?? "", style: .settled)
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
         keyboardView.undoButton.isEnabled = phase == .idle && lastInserted?.isEmpty == false
