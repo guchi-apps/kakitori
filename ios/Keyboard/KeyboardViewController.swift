@@ -518,7 +518,7 @@ final class KeyboardViewController: UIInputViewController {
             return resumeIfNeeded()
         }
         guard !raw.isEmpty else {
-            DictationDraft.remove()
+            DictationDraft.remove(draftID)
             return finishSession(notice: "聞き取れませんでした")
         }
         DictationDraft.update(draftID) {

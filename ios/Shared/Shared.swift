@@ -65,6 +65,24 @@ enum TestTyping {
     static func clear() { AppGroup.defaults?.removeObject(forKey: key) }
 }
 
+/// 話した内容や打った語を置くフォルダを、iCloud などのバックアップに載せない
+enum BackupExclusion {
+    /// フォルダを作ったときに限らず、書き込むたびに呼ぶ。前に設定だけが失敗していても、ここで直る。
+    /// false のときは書き込まない
+    static func apply(to directory: URL) -> Bool {
+        var directory = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do {
+            try directory.setResourceValues(values)
+            return true
+        } catch {
+            SharedLog.add("backup", "バックアップ対象外にできませんでした: \(error.localizedDescription)")
+            return false
+        }
+    }
+}
+
 /// 両プロセスから書き込める共有ログ（最新80行）
 enum SharedLog {
     private static let key = "log"

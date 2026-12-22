@@ -43,7 +43,7 @@ enum InputHistory {
     static func record(text: String, raw: String, at date: Date = Date()) -> UUID? {
         guard !text.isEmpty else { return nil }
         addToStats(characters: text.count, at: date)
-        guard isEnabled, let directory = directory() else { return nil }
+        guard isEnabled, let directory = directory(), BackupExclusion.apply(to: directory) else { return nil }
         let entry = HistoryEntry(id: UUID(), date: date, text: text, raw: raw == text ? nil : raw)
         let name = "\(Int64(date.timeIntervalSince1970 * 1000))-\(entry.id.uuidString).json"
         do {
@@ -129,16 +129,12 @@ enum InputHistory {
     private static func directory() -> URL? {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
         else { return nil }
-        var directory = container.appendingPathComponent("History", isDirectory: true)
+        let directory = container.appendingPathComponent("History", isDirectory: true)
         if !FileManager.default.fileExists(atPath: directory.path) {
             do {
                 try FileManager.default.createDirectory(
                     at: directory, withIntermediateDirectories: true,
                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                // 話した内容を iCloud などのバックアップに載せない
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try directory.setResourceValues(values)
             } catch {
                 SharedLog.add("history", "履歴の置き場所を作れませんでした: \(error.localizedDescription)")
                 return nil
