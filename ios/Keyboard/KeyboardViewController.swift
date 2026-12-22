@@ -95,7 +95,15 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     deinit {
-        MainActor.assumeIsolated { webCapture.tearDown() }
+        MainActor.assumeIsolated {
+            // 文字起こしの Task は自分では終わらない。止めないと認識が裏に残り、数回で同時に動かせる数の上限に達して、
+            // 以後の録音がすべて失敗する（#103）
+            if let transcriber {
+                SharedLog.add("web", "録音・文字起こしの途中でキーボードが破棄されたため中止（phase=\(phase)）")
+                transcriber.cancel()
+            }
+            webCapture.tearDown()
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -422,8 +430,7 @@ final class KeyboardViewController: UIInputViewController {
             SharedLog.add("web", "音声認識エラー: \(error)")
             // 途中まで認識できていれば入力する。何も無ければ理由を出して止める
             if self.partialText.isEmpty {
-                let notice = (error as? Transcriber.Failure)?.notice ?? "音声認識でエラーが起きました"
-                self.finishSession(notice: notice)
+                self.finishSession(notice: Transcriber.notice(for: error))
             } else {
                 self.commit(self.partialText)
             }
