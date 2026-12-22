@@ -7,8 +7,8 @@ enum KeyboardFace: String {
 
 /// 声以外の面のキーが押されたときに `KeyboardViewController` へ伝える操作
 enum KeyAction {
-    /// かなのキー。`toggled` は同じキーの連打で直前の 1 文字を置き換えるとき
-    case kana(String, toggled: Bool)
+    /// かなのキー
+    case kana(String)
     /// そのまま入力する文字
     case text(String)
     case deleteDown, deleteUp
