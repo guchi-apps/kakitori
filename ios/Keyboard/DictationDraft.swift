@@ -34,7 +34,8 @@ struct DictationDraft: Codable {
     }
 
     func save() {
-        guard let url = Self.fileURL, let data = try? JSONEncoder().encode(self) else { return }
+        guard let url = Self.fileURL, BackupExclusion.apply(to: url.deletingLastPathComponent()),
+              let data = try? JSONEncoder().encode(self) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
@@ -44,6 +45,12 @@ struct DictationDraft: Codable {
         guard var draft = current, draft.id == id else { return }
         change(&draft)
         draft.save()
+    }
+
+    /// 保存されているのが `id` の録音の文のときだけ消す
+    static func remove(_ id: UUID?) {
+        guard current?.id == id else { return }
+        remove()
     }
 
     static func remove() {
@@ -57,15 +64,12 @@ struct DictationDraft: Codable {
     private static var fileURL: URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
-        var directory = support.appendingPathComponent("Draft", isDirectory: true)
+        let directory = support.appendingPathComponent("Draft", isDirectory: true)
         if !FileManager.default.fileExists(atPath: directory.path) {
             do {
                 try FileManager.default.createDirectory(
                     at: directory, withIntermediateDirectories: true,
                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try directory.setResourceValues(values)
             } catch {
                 SharedLog.add("web", "保持する文の置き場所を作れませんでした: \(error.localizedDescription)")
                 return nil

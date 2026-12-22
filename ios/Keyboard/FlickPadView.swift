@@ -4,17 +4,14 @@ import UIKit
 struct FlickKey {
     let title: String
     let characters: [String]
-    /// 同じキーを続けてタップしたときに回る文字。空なら連打は毎回中央の文字を入れる
-    var toggles: [String] = []
 
     /// かなのキー。読みとして変換する
     static let kana: [[FlickKey]] = [
         [row("あ", "あいうえお"), row("た", "たちつてと"), row("ま", "まみむめも")],
-        [row("か", "かきくけこ"), row("な", "なにぬねの"), FlickKey(
-            title: "や", characters: ["や", "「", "ゆ", "」", "よ"], toggles: ["や", "ゆ", "よ"]),
-         row("わ", "わをんー〜", toggles: "わをんー")],
+        [row("か", "かきくけこ"), row("な", "なにぬねの"), FlickKey(title: "や", characters: ["や", "「", "ゆ", "」", "よ"]),
+         row("わ", "わをんー〜")],
         [row("さ", "さしすせそ"), row("は", "はひふへほ"), row("ら", "らりるれろ"),
-         row("、。?!", "、。？！…", toggles: "、。？！")],
+         row("、。?!", "、。？！…")],
     ]
 
     /// 数字・記号のキー。左の列から順
@@ -24,10 +21,8 @@ struct FlickKey {
         [row("3", "3%°^~"), row("6", "6<>{}"), row("9", "9?!〜…"), row(".,-/", ".,-/")],
     ]
 
-    private static func row(_ title: String, _ characters: String, toggles: String? = nil) -> FlickKey {
-        let characters = characters.map(String.init)
-        return FlickKey(title: title, characters: characters,
-                        toggles: toggles?.map(String.init) ?? characters)
+    private static func row(_ title: String, _ characters: String) -> FlickKey {
+        FlickKey(title: title, characters: characters.map(String.init))
     }
 }
 
@@ -67,6 +62,13 @@ final class FlickButton: UIControl {
         isAccessibilityElement = true
         accessibilityLabel = key.title
         accessibilityTraits = .keyboardKey
+        // VoiceOver はフリックできないので、中央以外の文字はアクションから選ぶ
+        accessibilityCustomActions = key.characters.indices.dropFirst().map { index in
+            UIAccessibilityCustomAction(name: key.characters[index]) { [weak self] _ in
+                self?.onCommit?(index)
+                return true
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -260,8 +262,6 @@ final class FlickPadView: UIView {
     private let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     private var modifyButton: UIButton?
     private weak var activeKey: FlickButton?
-    private var lastTap: (title: String, index: Int, date: Date)?
-    private static let toggleInterval: TimeInterval = 1
 
     init(kind: Kind) {
         self.kind = kind
@@ -271,9 +271,6 @@ final class FlickPadView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
-
-    /// 次のタップは新しい文字にする（ほかの操作をした・候補を確定した）
-    func endToggle() { lastTap = nil }
 
     func showCandidates(_ texts: [String], selected: Int?, composing: Bool) {
         // 面の切り替えなどのアニメーションの中で呼ばれても、文字を重ねたり薄くしたりせずに差し替える
@@ -303,7 +300,9 @@ final class FlickPadView: UIView {
         let keys = kind == .kana ? FlickKey.kana : FlickKey.number
         let columns = keys.map { $0.map(makeFlickButton) }
 
-        let voice = functionKey("🎙 声") { .switchFace(.voice) }
+        let voice = functionKey(" 声") { .switchFace(.voice) }
+        voice.setImage(UIImage(systemName: "mic.fill"), for: .normal)
+        voice.accessibilityLabel = "声の入力"
         let first = kind == .kana
             ? functionKey("123") { .switchFace(.number) }
             : functionKey("かな") { .switchFace(.kana) }
@@ -378,27 +377,14 @@ final class FlickPadView: UIView {
         return button
     }
 
+    /// 同じキーを続けて打っても、毎回そのまま入れる（連打で文字を切り替えない。#115）
     private func commit(_ key: FlickKey, direction: Int) {
-        if kind == .number {
-            onAction?(.text(key.characters[direction]))
-            return
-        }
-        var index = 0
-        var toggled = false
-        if direction == 0, !key.toggles.isEmpty, let last = lastTap, last.title == key.title,
-           Date().timeIntervalSince(last.date) < Self.toggleInterval {
-            index = (last.index + 1) % key.toggles.count
-            toggled = true
-        }
-        // フリックした文字は連打の起点にしない
-        lastTap = direction == 0 ? (key.title, index, Date()) : nil
-        let character = direction == 0 && !key.toggles.isEmpty ? key.toggles[index] : key.characters[direction]
-        onAction?(.kana(character, toggled: toggled))
+        let character = key.characters[direction]
+        onAction?(kind == .number ? .text(character) : .kana(character))
     }
 
     private func send(_ action: KeyAction) {
         activeKey?.commit()
-        endToggle()
         onAction?(action)
     }
 

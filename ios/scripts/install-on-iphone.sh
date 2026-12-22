@@ -4,9 +4,10 @@
 # git の状態を何も変えない（PR・マージ・タグ・push をしない）。
 #
 #   ios/scripts/install-on-iphone.sh [<iPhoneのデバイスID>]
-#   KAKITORI_REF=<SHA> ios/scripts/install-on-iphone.sh      # 過去の版を入れ直すとき（SHA・ブランチ）
+#   KAKITORI_REF=<SHA> ios/scripts/install-on-iphone.sh      # 過去の版を入れ直すとき（タグ・SHA・ブランチ）
 #
-#   公開しても v<版> のタグは付かないので、版はコミットの SHA で指定する。版ごとの SHA は次で調べる。
+#   TestFlight の配布に成功した版には v<版> のタグが付くので、KAKITORI_REF=v0.7.0 のように指定できる。
+#   タグの無い版（v0.5.0 以前と、配布に失敗した版）は SHA で指定する。版ごとの SHA は次で調べる。
 #     git log origin/main --first-parent --format='%h %cs %s' -- version.json
 #   ブランチ名は origin の同名ブランチの先頭を使う（手元の古いローカルブランチは使わない）。
 #

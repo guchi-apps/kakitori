@@ -22,7 +22,8 @@ enum TypedWords {
     /// 確定した文字列に含まれる語を数える
     static func record(_ text: String) {
         let found = words(in: text)
-        guard InputHistory.isEnabled, !found.isEmpty, let url = fileURL() else { return }
+        guard InputHistory.isEnabled, !found.isEmpty, let url = fileURL(),
+              BackupExclusion.apply(to: url.deletingLastPathComponent()) else { return }
         var entries = load(from: url)
         for word in found {
             var entry = Entry(word: word, count: 0)
@@ -74,15 +75,12 @@ enum TypedWords {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
         else { return nil }
         // ファイルは置き換えるたびに属性が戻るので、フォルダごとバックアップから外す
-        var directory = container.appendingPathComponent("TypedWords", isDirectory: true)
+        let directory = container.appendingPathComponent("TypedWords", isDirectory: true)
         if !FileManager.default.fileExists(atPath: directory.path) {
             do {
                 try FileManager.default.createDirectory(
                     at: directory, withIntermediateDirectories: true,
                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-                var values = URLResourceValues()
-                values.isExcludedFromBackup = true
-                try directory.setResourceValues(values)
             } catch {
                 SharedLog.add("typed", "打った語の置き場所を作れませんでした: \(error.localizedDescription)")
                 return nil
