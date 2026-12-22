@@ -4,7 +4,8 @@
 
 ## 結論
 
-- **モデル: Claude Sonnet 5.5（`claude-sonnet-5-5`）、`effort: low`、思考なし（`between_tools`）**
+- **モデル: Claude Sonnet 5.6（`claude-sonnet-5-6`）、`effort: low`**（思考は切れないので `thinking` は指定しない）
+- 2026-12-22 に 5.5 から移した（#110、下の「Sonnet 5.6 への移行」）。モデルを選んだときの比較は 5.5 の結果
 - **プロンプト: [`prompts/rules.txt`](prompts/rules.txt)**（規則だけ）
 
 ### 理由
@@ -39,6 +40,34 @@
 
 価格（100 万トークンあたり、入力 / 出力）は Opus 5.5 が $4 / $20、Sonnet 5.5 が $2 / $10、Haiku 5.5 が $0.10 / $0.50（10 万トークンまで）。
 
+## Sonnet 5.6 への移行（#110）
+
+2026-12-22、`rules` だけ、29 件 × 3 回。5.5 は 2026-12-20 の結果で、同じ日に並べて測ったものではない。
+
+| モデル | 完全一致 | 句読点を除いて一致 | 必須・禁止語 | 応答時間 中央値 | 応答時間 95% | 最大 | 1,000 回の費用 (USD) |
+|---|---|---|---|---|---|---|---|
+| Sonnet 5.5 | 71/87 | 86/87 | 87/87 | 1.09 秒 | 1.64 秒 | 1.87 秒 | 1.28 |
+| Sonnet 5.6 | 70/87 | 81/87 | 81/87 | 0.78 秒 | 0.96 秒 | 1.18 秒 | 1.30 |
+
+- 速くなり、費用は同じ程度。`end_turn` 以外の `stop_reason` は無く、出力トークン（思考込み）は最大 84
+- 外れた 6 件は 2 種類（各 3 回）で、どちらも消し残し。意味は変わらないので許容した
+  - 「あのーなんか…」の「なんか」を残す
+  - 「3時じゃなくて4時に」を言い直しと扱わず残す
+- 生の記録と一覧は [`results/20261222-1417.md`](results/20261222-1417.md)
+
+### 長い入力
+
+[`cases-long.jsonl`](cases-long.jsonl) の約 400・800・1600 字、各 3 回（[`results/20261222-1418-cases-long.md`](results/20261222-1418-cases-long.md)、このときの `max_tokens` は 1024）。800・1600 字は 400 字の文の繰り返しなので、長さと時間だけを見る（800 字では繰り返しを 1 回にまとめた回があった）。
+
+| 入力 | 応答時間 | 出力トークン | `stop_reason` |
+|---|---|---|---|
+| 約 400 字 | 2.4〜3.1 秒 | 361〜443 | `end_turn` |
+| 約 800 字 | 4.1〜5.6 秒 | 646〜904 | `end_turn` |
+| 約 1600 字 | 5.5〜6.2 秒 | 1024 | `max_tokens`（3 回とも） |
+
+- 1600 字は途切れたので、`max_tokens` を 4096 に上げた（4096 では測り直していない）
+- アプリの通信の上限は 3 秒なので、約 400 字を超えると整形が時間切れになり、認識結果がそのまま入力される見込み。5.5 の長い入力は測っていないので、移行で悪くなったかは分からない
+
 ## OpenAI のモデル（品質だけの参考値）
 
 2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
@@ -66,10 +95,9 @@
 
 ```json
 {
-  "model": "claude-sonnet-5-5",
-  "max_tokens": 1024,
+  "model": "claude-sonnet-5-6",
+  "max_tokens": 4096,
   "output_config": {"effort": "low"},
-  "thinking": {"type": "between_tools"},
   "system": "<prompts/rules.txt の中身>",
   "messages": [{"role": "user", "content": "<transcript>認識結果</transcript>"}]
 }
@@ -103,4 +131,4 @@ read -rs K && ANTHROPIC_API_KEY=$K python3 eval/run.py; unset K
 
 OpenAI は `OPENAI_API_KEY` で `--models luna terra`。ChatGPT のサブスク枠で品質だけ見るなら `--models luna-codex terra-codex --repeat 1`（Codex CLI のログインが要る）。
 
-`--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。結果は `eval/results/` に日時の名前で残る。
+`--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。`--cases eval/cases-long.jsonl` で長い入力を測る。結果は `eval/results/` に日時の名前で残る。

@@ -51,10 +51,10 @@ enum TextPolisher {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         let body: [String: Any] = [
-            "model": "claude-sonnet-5-5",
-            "max_tokens": 1024,
+            "model": "claude-sonnet-5-6",
+            // 思考は切れず、思考の分もここに含まれる。1024 では長い入力が途切れた（#110）
+            "max_tokens": 4096,
             "output_config": ["effort": "low"],
-            "thinking": ["type": "between_tools"],
             "system": prompt + dictionarySection(words),
             "messages": [["role": "user", "content": "<transcript>\(transcript)</transcript>"]],
         ]
