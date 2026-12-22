@@ -25,7 +25,14 @@ final class AppState {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
     var historyEnabled = InputHistory.isEnabled {
-        didSet { InputHistory.isEnabled = historyEnabled }
+        didSet {
+            InputHistory.isEnabled = historyEnabled
+            // 残さない設定にしたら、手で打った語の記録も持たない
+            if !historyEnabled {
+                TypedWords.deleteAll()
+                refreshDictionary()
+            }
+        }
     }
 
     /// 「入力した文を残す」の案内を見たか。初期値がオンなので、気づかないまま溜まらないよう一度だけ出す
@@ -42,8 +49,10 @@ final class AppState {
     private(set) var stats: [String: DayStat] = [:]
     private(set) var words: [DictionaryWord] = []
     private(set) var dismissedWords: [String] = []
-    /// 履歴から出す単語帳の候補
+    /// 履歴と手で打った語から出す単語帳の候補
     private(set) var candidates: [String] = []
+    /// 手で打った語の記録があるか（履歴が空でも消せるようにする）
+    private(set) var hasTypedWords = false
 
     let speechModel = SpeechModel()
 
@@ -75,7 +84,9 @@ final class AppState {
 
     func deleteAllHistory() {
         InputHistory.deleteAll()
+        TypedWords.deleteAll()
         entries = []
+        refreshDictionary()
     }
 
     // MARK: - 単語帳
@@ -83,7 +94,10 @@ final class AppState {
     func refreshDictionary() {
         words = WordDictionary.words
         dismissedWords = WordDictionary.dismissed
-        candidates = WordDictionary.candidates(from: entries.map(\.text), words: words, dismissed: dismissedWords)
+        let typed = TypedWords.counts
+        hasTypedWords = !typed.isEmpty
+        candidates = WordDictionary.candidates(from: entries.map(\.text), typed: typed, words: words,
+                                               dismissed: dismissedWords)
     }
 
     /// 同じ ID があれば置き換え、無ければ足す

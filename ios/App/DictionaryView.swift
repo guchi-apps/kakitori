@@ -61,7 +61,7 @@ struct DictionaryView: View {
                 } header: {
                     Text("候補")
                 } footer: {
-                    Text("履歴に何度も出るカタカナ語と英字の語です。")
+                    Text("履歴に何度も出るカタカナ語と英字の語、手で何度も打った漢字・カタカナ・英字の語です。")
                 }
                 .listRowBackground(Theme.card)
             }

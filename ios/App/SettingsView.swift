@@ -60,11 +60,11 @@ struct SettingsView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(state.entries.isEmpty)
-                .opacity(state.entries.isEmpty ? 0.5 : 1)
+                .disabled(state.entries.isEmpty && !state.hasTypedWords)
+                .opacity(state.entries.isEmpty && !state.hasTypedWords ? 0.5 : 1)
             }
             .card(padding: 2)
-            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。オフにしても、ホームの文字数と回数は数えます。")
+            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。オフにすると語と回数は消え、ホームの文字数と回数だけを数えます。")
 
             SectionTitle("準備")
             VStack(spacing: 0) {
@@ -101,7 +101,7 @@ struct SettingsView: View {
         .confirmationDialog("履歴をすべて削除しますか？", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
             Button("すべて削除", role: .destructive) { state.deleteAllHistory() }
         } message: {
-            Text("\(state.entries.count)件の文を消します。元に戻せません。ホームの文字数と回数は残ります。")
+            Text("\(state.entries.count)件の文と、手で打った語の記録を消します。元に戻せません。ホームの文字数と回数は残ります。")
         }
     }
 }
