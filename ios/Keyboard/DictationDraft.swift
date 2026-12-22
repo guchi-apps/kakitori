@@ -1,12 +1,11 @@
 import Foundation
 
-/// 聞き取って、まだ入力していない文。キーボードの画面は開き直すたびに作り直されうるので、拡張の中に保存する。
+/// 聞き取って、まだ入力していない文。キーボードの画面は開き直すたびに作り直されうるので、拡張の中のファイルに保存する。
 /// 本文は端末の外へ出さず、ログにも残さない。入力か破棄で消し、放置したものは `lifetime` を過ぎた次の読み出しで消す
 struct DictationDraft: Codable {
     /// この時間内に開き直せば、聞き取りを自動で再開する
     static let resumeLimit: TimeInterval = 5 * 60
     private static let lifetime: TimeInterval = 24 * 60 * 60
-    private static let key = "dictationDraft"
 
     /// 録音 1 回ごとの番号。前の録音の遅れた結果で、新しい録音の文を書き換えないために比べる
     private(set) var id = UUID()
@@ -23,7 +22,7 @@ struct DictationDraft: Codable {
     }
 
     static var current: DictationDraft? {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let url = fileURL, let data = try? Data(contentsOf: url),
               let draft = try? JSONDecoder().decode(DictationDraft.self, from: data) else { return nil }
         guard Date().timeIntervalSince(draft.savedAt) < lifetime else {
             remove()
@@ -33,7 +32,8 @@ struct DictationDraft: Codable {
     }
 
     func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key)
+        guard let url = Self.fileURL, let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// 保存されているのが `id` の録音の文のときだけ書き換える。
@@ -45,6 +45,30 @@ struct DictationDraft: Codable {
     }
 
     static func remove() {
-        UserDefaults.standard.removeObject(forKey: key)
+        guard let url = fileURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: - ファイル
+
+    /// 話した内容を iCloud などのバックアップに載せないために、専用のフォルダを対象外にしてその中に置く
+    private static var fileURL: URL? {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
+        var directory = support.appendingPathComponent("Draft", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            do {
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: true,
+                    attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try directory.setResourceValues(values)
+            } catch {
+                SharedLog.add("web", "保持する文の置き場所を作れませんでした: \(error.localizedDescription)")
+                return nil
+            }
+        }
+        return directory.appendingPathComponent("draft.json")
     }
 }

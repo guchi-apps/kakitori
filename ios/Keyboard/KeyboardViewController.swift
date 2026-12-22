@@ -474,6 +474,8 @@ final class KeyboardViewController: UIInputViewController {
             if self.phase != .finalizing { self.keepsResult = true }
             // 途中まで認識できていれば使う。何も無ければ理由を出して止める
             if self.partialText.isEmpty {
+                // ボタンで止めたあとなら、前に聞き取った文は入力する
+                if !self.keepsResult, !self.baseText.isEmpty { return self.commit("") }
                 let notice = (error as? Transcriber.Failure)?.notice ?? "音声認識でエラーが起きました"
                 self.stopListening()
                 self.finishSession(notice: notice)
