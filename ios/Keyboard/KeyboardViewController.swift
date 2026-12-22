@@ -86,8 +86,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // 自前の音声入力があると伝えて、iOS がキーボードの下に出す標準のマイクを消す（#114）
-        hasDictationKey = true
         buildUI()
         // 録音中は触覚フィードバックが既定で止まるので、許可しておく
         try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -129,6 +127,13 @@ final class KeyboardViewController: UIInputViewController {
         render()
         wantsResume = true
         resumeIfNeeded()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 自前の音声入力があると伝えて、iOS がキーボードの下に出す標準のマイクを消す（#114）。
+        // 入力欄とつながる前（viewDidLoad など）に設定しても効かないという報告があるので、ここで行う
+        hasDictationKey = true
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -252,14 +257,6 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// 声以外の面のマイクキーで来たときは、そのまま聞き取りを始める。
-    /// まだ入力していない文があるときは、入力・破棄・続きを選べるように声の面で止める
-    private func startFromMicKey() {
-        guard phase == .idle, talkMode == .tap, webCapture.isReady, heldDraft == nil,
-              textDocumentProxy.isSecureTextEntry != true else { return }
-        startRecording()
-    }
-
     private func typeKana(_ character: String, toggled: Bool) {
         // 読みが無いときの句読点や括弧は、変換せずにそのまま入れる
         if composer.isEmpty, "、。？！…「」".contains(character) {
@@ -342,6 +339,14 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func micReleased() {
         guard talkMode == .hold, phase == .opening || phase == .recording else { return }
         webCapture.stop()
+    }
+
+    /// 声以外の面のマイクキーで来たときは、そのまま聞き取りを始める。
+    /// まだ入力していない文があるときは、入力・破棄・続きを選べるように声の面で止める
+    private func startFromMicKey() {
+        guard phase == .idle, talkMode == .tap, webCapture.isReady, heldDraft == nil,
+              textDocumentProxy.isSecureTextEntry != true else { return }
+        startRecording()
     }
 
     // MARK: - 録音
