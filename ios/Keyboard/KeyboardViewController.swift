@@ -129,6 +129,13 @@ final class KeyboardViewController: UIInputViewController {
         resumeIfNeeded()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 自前の音声入力があると伝えて、iOS がキーボードの下に出す標準のマイクを消す（#114）。
+        // 入力欄とつながる前（viewDidLoad など）に設定しても効かないという報告があるので、ここで行う
+        hasDictationKey = true
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopDeleting()
@@ -242,6 +249,7 @@ final class KeyboardViewController: UIInputViewController {
             showComposition()
         case .switchFace(let face):
             switchFace(face)
+            if face == .voice { startFromMicKey() }
         }
     }
 
@@ -318,6 +326,14 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func micReleased() {
         guard talkMode == .hold, phase == .opening || phase == .recording else { return }
         webCapture.stop()
+    }
+
+    /// 声以外の面のマイクキーで来たときは、そのまま聞き取りを始める。
+    /// まだ入力していない文があるときは、入力・破棄・続きを選べるように声の面で止める
+    private func startFromMicKey() {
+        guard phase == .idle, talkMode == .tap, webCapture.isReady, heldDraft == nil,
+              textDocumentProxy.isSecureTextEntry != true else { return }
+        startRecording()
     }
 
     // MARK: - 録音

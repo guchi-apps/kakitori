@@ -42,7 +42,8 @@ final class AlphabetKeyboardView: UIView {
 
         let number = functionKey("123", .switchFace(.number))
         let kana = functionKey("かな", .switchFace(.kana))
-        let voice = functionKey("🎙", .switchFace(.voice))
+        let voice = functionKey("", .switchFace(.voice))
+        voice.setImage(UIImage(systemName: "mic.fill"), for: .normal)
         voice.accessibilityLabel = "声の入力"
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.accessibilityLabel = "次のキーボード"

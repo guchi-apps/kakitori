@@ -300,7 +300,9 @@ final class FlickPadView: UIView {
         let keys = kind == .kana ? FlickKey.kana : FlickKey.number
         let columns = keys.map { $0.map(makeFlickButton) }
 
-        let voice = functionKey("🎙 声") { .switchFace(.voice) }
+        let voice = functionKey(" 声") { .switchFace(.voice) }
+        voice.setImage(UIImage(systemName: "mic.fill"), for: .normal)
+        voice.accessibilityLabel = "声の入力"
         let first = kind == .kana
             ? functionKey("123") { .switchFace(.number) }
             : functionKey("かな") { .switchFace(.kana) }
