@@ -19,6 +19,16 @@ final class Transcriber {
         }
     }
 
+    /// 失敗の理由を利用者に伝える文
+    static func notice(for error: Error) -> String {
+        if let failure = error as? Failure { return failure.notice }
+        // 同時に動かせる認識の数の上限（Maximum number of recognizers reached）
+        if (error as? SFSpeechError)?.code == .insufficientResources {
+            return "前の音声認識が終わっていません。少し待ってから話してください"
+        }
+        return "音声認識でエラーが起きました"
+    }
+
     /// 途中経過。確定した部分に、まだ変わりうる部分をつなげた全文
     var onText: ((String) -> Void)?
     /// `finish()` のあと、最後まで認識できたときの全文

@@ -13,6 +13,8 @@ struct DictationDraft: Codable {
     var raw: String
     /// 整形まで済んだが、入力先が変わって入れなかった文
     var text: String?
+    /// 試し書きで話し始めた文。入力しても履歴と集計に残さない（#101）
+    var isTest = false
     /// ボタンで止めていない。開き直したら聞き取りを再開する
     var isListening = true
     var savedAt = Date()

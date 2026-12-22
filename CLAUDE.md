@@ -44,6 +44,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音はしない
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
+  - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
   - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
@@ -67,6 +68,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - バックグラウンドの本体アプリは、無音再生で生かしていても新しくマイクを開けない（`'what'` で拒否）。PiP の小窓が出ていれば開ける
 - キーボード拡張内の `WKWebView` + `getUserMedia` なら、本体アプリも PiP も無しで録音できる。`WKWebView` は表示中のビューに置いたままにする（1×1 pt・透明度 0.01）。HTML は `https://` のベース URL で読み込む
 - キーボードが画面から外れたらマイクを閉じ、聞き取った文を保持する（#102。#75 の「背面でも録音を続ける」は廃止）。5分以内に開き直すと自動で聞き取りを再開し、ボタンを押した時点のカーソル位置へ入れる。ボタンを押さずに終わった録音（中断など）は入力しない。開いた直後の自動録音と、離れる瞬間の保存は実機で未確認
+- 録音中にアプリを切り替えると、iOS がキーボードの画面（`KeyboardViewController`）を破棄して作り直すことがある（プロセスは残る。実機のログで確認）。同時に動かせる音声認識の数には上限があり、超えると `SFSpeechErrorDomain Code=16`（`insufficientResources`）で失敗する。破棄のときに `Transcriber` を `cancel()` しないと認識が裏に残り、以後の録音がすべて失敗する（#103）
 - 元のアプリへ自動で戻る非公開 API（`_systemNavigationAction`）は実機で失敗した
 - キーボードのフルアクセスが必要。マイク・音声認識の許可は本体アプリで取り、キーボードの Info.plist にも利用目的の説明文が要る
 

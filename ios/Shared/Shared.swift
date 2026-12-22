@@ -47,6 +47,24 @@ enum KeyboardUsage {
     }
 }
 
+/// 本体アプリで「試し書き」を開いているかの印。開いている間に話した・打った内容は、キーボードが記録しない。
+/// キーボードは入力先の画面を判別できないので、本体アプリが時刻を書き続ける。アプリが落ちても数秒で切れる
+enum TestTyping {
+    private static let key = "testTypingAt"
+    /// 本体アプリが印を書き直す間隔
+    static let interval: TimeInterval = 2
+    private static let lifetime: TimeInterval = 5
+
+    static var isActive: Bool {
+        guard let date = AppGroup.defaults?.object(forKey: key) as? Date else { return false }
+        return abs(date.timeIntervalSinceNow) < lifetime
+    }
+
+    static func mark() { AppGroup.defaults?.set(Date(), forKey: key) }
+
+    static func clear() { AppGroup.defaults?.removeObject(forKey: key) }
+}
+
 /// 両プロセスから書き込める共有ログ（最新80行）
 enum SharedLog {
     private static let key = "log"
