@@ -150,6 +150,101 @@ final class FlickButton: UIControl {
     }
 }
 
+/// 変換候補の帯。候補は 1 文字ごとに 350 件ほど入れ替わるので、見えている分だけセルを作って使い回す
+/// （全件のボタンを作り直すと、1 文字ごとに入力が止まる。#94）
+final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    static let height: CGFloat = 38
+    var onSelect: ((Int) -> Void)?
+
+    private var texts: [String] = []
+    private var selected: Int?
+    private var font = UIFont.preferredFont(forTextStyle: .body)
+
+    init() {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.minimumLineSpacing = 2
+        super.init(frame: .zero, collectionViewLayout: layout)
+        backgroundColor = .clear
+        showsHorizontalScrollIndicator = false
+        register(Cell.self, forCellWithReuseIdentifier: Cell.identifier)
+        dataSource = self
+        delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    func show(_ texts: [String], selected: Int?) {
+        // 空のまま呼ばれることも多い（面の切り替え・確定のあと）
+        if texts.isEmpty, self.texts.isEmpty { return }
+        self.texts = texts
+        self.selected = selected
+        font = .preferredFont(forTextStyle: .body)
+        reloadData()
+        layoutIfNeeded()
+        if let selected, let frame = layoutAttributesForItem(at: IndexPath(item: selected, section: 0))?.frame {
+            scrollRectToVisible(frame, animated: false)
+        } else {
+            contentOffset = .zero
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        texts.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView,
+                        cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = dequeueReusableCell(withReuseIdentifier: Cell.identifier, for: indexPath)
+        (cell as? Cell)?.show(texts[indexPath.item], font: font, selected: indexPath.item == selected)
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
+                        sizeForItemAt indexPath: IndexPath) -> CGSize {
+        let width = (texts[indexPath.item] as NSString).size(withAttributes: [.font: font]).width
+        return CGSize(width: ceil(width) + Cell.inset * 2, height: Self.height)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        deselectItem(at: indexPath, animated: false)
+        onSelect?(indexPath.item)
+    }
+
+    private final class Cell: UICollectionViewCell {
+        static let identifier = "candidate"
+        static let inset: CGFloat = 12
+        private let label = UILabel()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            label.textColor = .label
+            label.textAlignment = .center
+            label.frame = contentView.bounds
+            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            contentView.addSubview(label)
+            contentView.layer.cornerRadius = 6
+            isAccessibilityElement = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+        override var isHighlighted: Bool {
+            didSet { label.alpha = isHighlighted ? 0.4 : 1 }
+        }
+
+        func show(_ text: String, font: UIFont, selected: Bool) {
+            label.text = text
+            label.font = font
+            contentView.backgroundColor = selected ? KeyboardView.keyColor : .clear
+            accessibilityLabel = text
+            accessibilityTraits = selected ? [.button, .selected] : .button
+        }
+    }
+}
+
 /// フリックの面（かな、または数字・記号）。上が変換候補の帯、下が 5 列 × 4 段のキー
 final class FlickPadView: UIView {
     enum Kind { case kana, number }
@@ -159,8 +254,7 @@ final class FlickPadView: UIView {
     let globeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
     private let kind: Kind
-    private let candidateScroll = UIScrollView()
-    private let candidateStack = UIStackView()
+    private let candidateBar = CandidateBar()
     private let hintLabel = UILabel()
     private let spaceButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     private let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
@@ -182,25 +276,8 @@ final class FlickPadView: UIView {
     func endToggle() { lastTap = nil }
 
     func showCandidates(_ texts: [String], selected: Int?, composing: Bool) {
-        candidateStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         hintLabel.isHidden = composing || kind == .number
-        for (index, text) in texts.enumerated() {
-            var configuration = index == selected ? UIButton.Configuration.filled() : .plain()
-            configuration.title = text
-            configuration.baseForegroundColor = .label
-            if index == selected { configuration.baseBackgroundColor = KeyboardView.keyColor }
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-            let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
-                self?.onSelectCandidate?(index)
-            })
-            candidateStack.addArrangedSubview(button)
-        }
-        candidateScroll.layoutIfNeeded()
-        if let selected, candidateStack.arrangedSubviews.indices.contains(selected) {
-            candidateScroll.scrollRectToVisible(candidateStack.arrangedSubviews[selected].frame, animated: false)
-        } else {
-            candidateScroll.contentOffset = .zero
-        }
+        candidateBar.show(texts, selected: selected)
         spaceButton.setTitle(composing ? "次候補" : "空白", for: .normal)
         returnButton.setTitle(composing ? "確定" : "改行", for: .normal)
         returnButton.backgroundColor = composing ? .systemBlue : KeyboardView.functionKeyColor
@@ -210,17 +287,14 @@ final class FlickPadView: UIView {
 
     private func build() {
         let bar = UIView()
-        candidateScroll.showsHorizontalScrollIndicator = false
-        candidateStack.spacing = 2
+        candidateBar.onSelect = { [weak self] in self?.onSelectCandidate?($0) }
         hintLabel.text = kind == .kana ? "ひらがなを打つと、ここに変換候補が出ます" : ""
         hintLabel.font = .systemFont(ofSize: 13)
         hintLabel.textColor = .secondaryLabel
-        for view in [candidateScroll, hintLabel] {
+        for view in [candidateBar, hintLabel] {
             view.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(view)
         }
-        candidateStack.translatesAutoresizingMaskIntoConstraints = false
-        candidateScroll.addSubview(candidateStack)
 
         let keys = kind == .kana ? FlickKey.kana : FlickKey.number
         let columns = keys.map { $0.map(makeFlickButton) }
@@ -276,19 +350,14 @@ final class FlickPadView: UIView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            bar.heightAnchor.constraint(equalToConstant: 38),
+            bar.heightAnchor.constraint(equalToConstant: CandidateBar.height),
             delete.heightAnchor.constraint(equalTo: spaceButton.heightAnchor),
             returnButton.heightAnchor.constraint(equalTo: delete.heightAnchor, multiplier: 2, constant: 6),
 
-            candidateScroll.topAnchor.constraint(equalTo: bar.topAnchor),
-            candidateScroll.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
-            candidateScroll.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            candidateScroll.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            candidateStack.topAnchor.constraint(equalTo: candidateScroll.contentLayoutGuide.topAnchor),
-            candidateStack.bottomAnchor.constraint(equalTo: candidateScroll.contentLayoutGuide.bottomAnchor),
-            candidateStack.leadingAnchor.constraint(equalTo: candidateScroll.contentLayoutGuide.leadingAnchor),
-            candidateStack.trailingAnchor.constraint(equalTo: candidateScroll.contentLayoutGuide.trailingAnchor),
-            candidateStack.heightAnchor.constraint(equalTo: candidateScroll.frameLayoutGuide.heightAnchor),
+            candidateBar.topAnchor.constraint(equalTo: bar.topAnchor),
+            candidateBar.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            candidateBar.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            candidateBar.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             hintLabel.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             hintLabel.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 8),
         ])
