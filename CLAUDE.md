@@ -39,6 +39,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
   - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
+  - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音はしない
@@ -65,7 +66,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - バックグラウンドの本体アプリは、無音再生で生かしていても新しくマイクを開けない（`'what'` で拒否）。PiP の小窓が出ていれば開ける
 - キーボード拡張内の `WKWebView` + `getUserMedia` なら、本体アプリも PiP も無しで録音できる。`WKWebView` は表示中のビューに置いたままにする（1×1 pt・透明度 0.01）。HTML は `https://` のベース URL で読み込む
-- 録音中にアプリを切り替えても、キーボードは録音を止めない（#75）。画面外で確定した文は保留し、録音を始めた入力欄へ戻ったときに入れる。ただし背面で録音が続くかは実機で未確認（共有ログの「画面から外れたが録音を続ける」の後に終了理由が出るかで分かる）
+- キーボードが画面から外れたらマイクを閉じ、聞き取った文を保持する（#102。#75 の「背面でも録音を続ける」は廃止）。5分以内に開き直すと自動で聞き取りを再開し、ボタンを押した時点のカーソル位置へ入れる。ボタンを押さずに終わった録音（中断など）は入力しない。開いた直後の自動録音と、離れる瞬間の保存は実機で未確認
 - 元のアプリへ自動で戻る非公開 API（`_systemNavigationAction`）は実機で失敗した
 - キーボードのフルアクセスが必要。マイク・音声認識の許可は本体アプリで取り、キーボードの Info.plist にも利用目的の説明文が要る
 
