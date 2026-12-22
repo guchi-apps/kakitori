@@ -67,8 +67,9 @@ final class DictationSession {
     private var isVisible = false
     private var isHostInBackground = false
     private var offScreenTimer: Timer?
-    /// 画面から外れた時刻。拡張が止められている間は `Timer` が進まないので、戻ったときに経過も見る
-    private var offScreenSince: Date?
+    /// 画面外の録音を続けてよい期限。拡張が止められている間は `Timer` が進まないので、戻ったときにも見る。
+    /// 期限を過ぎたら次の録音まで残し、文の保存時刻がこれより後にならないようにする
+    private var offScreenDeadline: Date?
     private var offScreenSamples = 0
 
     private var webSamples = 0
@@ -135,19 +136,19 @@ final class DictationSession {
         guard isOffScreen, phase == .opening || phase == .recording else {
             offScreenTimer?.invalidate()
             offScreenTimer = nil
-            let since = offScreenSince
-            offScreenSince = nil
             guard !isOffScreen else { return }
             logOffScreenAudio()
-            if let since, Date().timeIntervalSince(since) >= Self.offScreenLimit,
-               phase == .opening || phase == .recording {
+            guard let deadline = offScreenDeadline else { return }
+            if Date() < deadline {
+                offScreenDeadline = nil
+            } else if phase == .opening || phase == .recording {
                 expire()
             }
             return
         }
         guard offScreenTimer == nil else { return }
         SharedLog.add("web", "画面から外れたが録音を続ける（phase=\(phase)）")
-        offScreenSince = Date()
+        offScreenDeadline = Date().addingTimeInterval(Self.offScreenLimit)
         offScreenTimer = Timer.scheduledTimer(withTimeInterval: Self.offScreenLimit, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.expire() }
         }
@@ -181,6 +182,7 @@ final class DictationSession {
         webPeakRMS = 0
         offScreenSamples = 0
         webStartedAt = Date()
+        offScreenDeadline = nil
         let previous = DictationDraft.current
         baseText = previous?.raw ?? ""
         // 続きは、話し始めたときの判定を引き継ぐ（#101）
@@ -255,7 +257,6 @@ final class DictationSession {
         phase = .finalizing
         offScreenTimer?.invalidate()
         offScreenTimer = nil
-        offScreenSince = nil
         transcriber?.finish()
         // 確定結果が返ってこないときは、途中結果で終える
         finalizeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
@@ -274,11 +275,16 @@ final class DictationSession {
     private func saveHeard() {
         guard phase != .idle else { return }
         let raw = heard
+        let time = recordedTime
         DictationDraft.update(draftID) {
             $0.raw = raw
-            $0.savedAt = Date()
+            $0.savedAt = time
         }
     }
+
+    /// 文の保存時刻。自動再開の 5 分はここから数える。拡張が長く止められてから戻っても、
+    /// 画面外の録音の期限より後にはしない（古い録音を勝手に再開しない）
+    private var recordedTime: Date { min(Date(), offScreenDeadline ?? .distantFuture) }
 
     // MARK: - 文字起こし
 
@@ -318,9 +324,10 @@ final class DictationSession {
     private func commit(_ last: String) {
         let raw = baseText + last
         if keepsResult {
+            let time = recordedTime
             DictationDraft.update(draftID) {
                 $0.raw = raw
-                $0.savedAt = Date()
+                $0.savedAt = time
             }
             return finish(.ended(notice: raw.isEmpty ? nil : "まだ入力していない文があります"))
         }
@@ -344,7 +351,6 @@ final class DictationSession {
         finalizeTimer = nil
         offScreenTimer?.invalidate()
         offScreenTimer = nil
-        offScreenSince = nil
         transcriber?.cancel()
         transcriber = nil
         partialText = ""
