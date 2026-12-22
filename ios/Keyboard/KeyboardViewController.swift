@@ -86,6 +86,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 自前の音声入力があると伝えて、iOS がキーボードの下に出す標準のマイクを消す（#114）
+        hasDictationKey = true
         buildUI()
         // 録音中は触覚フィードバックが既定で止まるので、許可しておく
         try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -246,7 +248,16 @@ final class KeyboardViewController: UIInputViewController {
             showComposition()
         case .switchFace(let face):
             switchFace(face)
+            if face == .voice { startFromMicKey() }
         }
+    }
+
+    /// 声以外の面のマイクキーで来たときは、そのまま聞き取りを始める。
+    /// まだ入力していない文があるときは、入力・破棄・続きを選べるように声の面で止める
+    private func startFromMicKey() {
+        guard phase == .idle, talkMode == .tap, webCapture.isReady, heldDraft == nil,
+              textDocumentProxy.isSecureTextEntry != true else { return }
+        startRecording()
     }
 
     private func typeKana(_ character: String, toggled: Bool) {
