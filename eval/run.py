@@ -34,13 +34,12 @@ PROVIDERS = {
 PROMPTS = ["rules", "rules-examples"]
 
 # 価格は 100 万トークンあたりの USD（入力, 出力）。Haiku 5.5 は 10 万トークンまでの価格。
-# Opus 5.5 は thinking を切れないので effort だけを下げる。OpenAI の 2 つは推論なし（none）。
+# Opus 5.5 と Sonnet 5.6 は thinking を切れないので effort だけを下げる。OpenAI の 2 つは推論なし（none）。
 MODELS = {
     "opus": {"provider": "anthropic", "price": (4.0, 20.0),
              "params": {"model": "claude-opus-5-5", "output_config": {"effort": "low"}}},
     "sonnet": {"provider": "anthropic", "price": (2.0, 10.0),
-               "params": {"model": "claude-sonnet-5-5", "output_config": {"effort": "low"},
-                          "thinking": {"type": "between_tools"}}},
+               "params": {"model": "claude-sonnet-5-6", "output_config": {"effort": "low"}}},
     "haiku": {"provider": "anthropic", "price": (0.10, 0.50),
               "params": {"model": "claude-haiku-5-5", "output_config": {"effort": "low"},
                          "thinking": {"type": "disabled"}}},
@@ -54,11 +53,11 @@ MODELS = {
 for name in ("luna", "terra"):
     MODELS[f"{name}-codex"] = {"provider": "codex", "price": (0.0, 0.0), "params": {
         "model": MODELS[name]["params"]["model"], "reasoning": {"effort": "low"}}}
-MAX_TOKENS = 1024
+MAX_TOKENS = 4096
 
 
-def load_cases():
-    lines = (EVAL / "cases.jsonl").read_text(encoding="utf-8").splitlines()
+def load_cases(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines if line.strip()]
 
 
@@ -199,10 +198,11 @@ def main():
     parser.add_argument("--prompts", nargs="+", default=PROMPTS, choices=PROMPTS)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--cases", type=pathlib.Path, default=EVAL / "cases.jsonl")
     parser.add_argument("--out", type=pathlib.Path, default=EVAL / "results")
     args = parser.parse_args()
 
-    cases = load_cases()
+    cases = load_cases(args.cases)
     systems = {p: (EVAL / "prompts" / f"{p}.txt").read_text(encoding="utf-8").strip() for p in args.prompts}
     plan = [(m, p, c, i) for i in range(args.repeat) for c in cases for p in args.prompts for m in args.models]
 
@@ -221,6 +221,8 @@ def main():
     endpoints = {m: endpoint(MODELS[m]["provider"]) for m in args.models  # キーの不足はここで止める
                  if MODELS[m]["provider"] != "codex"}
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    if args.cases.resolve() != EVAL / "cases.jsonl":
+        stamp += f"-{args.cases.stem}"  # 同じ分に流した既定のケースの結果を上書きしない
     args.out.mkdir(parents=True, exist_ok=True)
     raw = args.out / f"{stamp}.jsonl"
     rows = []
@@ -249,7 +251,8 @@ def main():
     bad = collections.Counter(r["stop_reason"] for r in rows if r["stop_reason"] != "end_turn")
     report = "\n".join([f"# 評価結果 {stamp}", "",
                         f"{len(cases)} 件 × {args.repeat} 回、合計 {len(rows)} リクエスト、費用 ${total:.3f}。"
-                        f"end_turn 以外の stop_reason: {dict(bad) or 'なし'}", "",
+                        f"end_turn 以外の stop_reason: {dict(bad) or 'なし'}。"
+                        f"出力トークン（思考込み）の最大: {max(r['output_tokens'] for r in rows)} / {MAX_TOKENS}", "",
                         summarize(rows), "", "## 期待と合わなかった出力", "", differences(rows, cases)])
     (args.out / f"{stamp}.md").write_text(report, encoding="utf-8")
     print(summarize(rows))

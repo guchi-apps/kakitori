@@ -9,7 +9,7 @@
 - 音声認識は端末内（Apple の音声認識）で行い、認識結果を Claude API で整える（フィラーの削除、句読点、言い直しの反映）
 - 自分用。App Store には出さず、TestFlight で配布する
 
-整形に使うモデルとプロンプトは [`eval/README.md`](eval/README.md) で決めた（Claude Sonnet 5.5）。
+整形に使うモデルとプロンプトは [`eval/README.md`](eval/README.md) で決めた（Claude Sonnet 5.6）。
 
 ## 現状
 
