@@ -19,7 +19,7 @@ name: iOS TestFlight
 # リポジトリ変数 KAKITORI_XCODE_VERSION（例 27.0）を設定すると /Applications/Xcode_<版>.app へ切り替える。
 # ランナーのイメージに Xcode 27 が入ったら変数を設定するだけでよい。入っていなければ候補を出して止まる。
 #
-# kakitori は private なので、macOS ランナーの時間は有料枠から引かれる。
+# kakitori は公開リポジトリなので、標準の GitHub ホストランナー（macOS を含む）の時間には課金されない。
 # 再実行: 失敗した run は「Re-run failed jobs」か、同じ sha で workflow_dispatch し直す。
 on:
   push:
