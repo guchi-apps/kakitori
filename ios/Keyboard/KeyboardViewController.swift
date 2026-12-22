@@ -31,9 +31,6 @@ final class KeyboardViewController: UIInputViewController {
     private let alphabetView = AlphabetKeyboardView()
     private let composer = KanaComposer()
     private var composingDocument: UUID?
-    /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
-    private var typedWord = ""
-    private var typedDocument: UUID?
     /// 最後に使った面。フルアクセスが無くても覚えられるように、拡張の中に保存する
     private static let faceKey = "keyboardFace"
     private var phase = Phase.idle
@@ -55,6 +52,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 録音を始めた入力欄。画面から外れている間に確定した文を、この欄へ戻ったときに入れる
     private var recordingDocument: UUID?
     private var isOnScreen = false
+    /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
+    private var typedWord = ""
+    private var typedDocument: UUID?
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
     /// 画面から外れたまま録音を続けられる長さ。止める手段が見えないので、超えたら確定して保留する
@@ -156,19 +156,12 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         applyKeyboardAppearance()
+        checkTypedWordField()
         // 別の入力欄へ移った・アプリが欄を空にした（送信など）ときは、入力中の読みを捨てる
         if !composer.isEmpty,
            composingDocument != textDocumentProxy.documentIdentifier || !textDocumentProxy.hasText {
             composer.clear()
             renderCandidates()
-        }
-        if !typedWord.isEmpty {
-            if typedDocument != textDocumentProxy.documentIdentifier {
-                typedWord = ""
-            } else if !textDocumentProxy.hasText {
-                // アプリの送信ボタンで欄が空になったときは、そこまでを 1 語にする
-                countTypedWord(fieldCleared: true)
-            }
         }
     }
 
@@ -596,6 +589,17 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     // MARK: - 打った語を数える
+
+    /// 入力欄の移動と、アプリ側で欄が空になったことを反映する
+    private func checkTypedWordField() {
+        guard !typedWord.isEmpty else { return }
+        if typedDocument != textDocumentProxy.documentIdentifier {
+            typedWord = ""
+        } else if !textDocumentProxy.hasText {
+            // アプリの送信ボタンで欄が空になったときは、そこまでを 1 語にする
+            countTypedWord(fieldCleared: true)
+        }
+    }
 
     /// 打ち終えた英字の語を数える。`fieldCleared` でなければ、カーソルの前が打ったとおりのときだけ数える
     private func countTypedWord(fieldCleared: Bool = false) {
