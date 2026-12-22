@@ -35,9 +35,10 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
-  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力、面の切り替えと手入力の反映
+  - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、結果の整形と入力、面の切り替えと手入力の反映
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
   - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
+  - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
@@ -67,8 +68,8 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - バックグラウンドの本体アプリは、無音再生で生かしていても新しくマイクを開けない（`'what'` で拒否）。PiP の小窓が出ていれば開ける
 - キーボード拡張内の `WKWebView` + `getUserMedia` なら、本体アプリも PiP も無しで録音できる。`WKWebView` は表示中のビューに置いたままにする（1×1 pt・透明度 0.01）。HTML は `https://` のベース URL で読み込む
-- キーボードが画面から外れたらマイクを閉じ、聞き取った文を保持する（#102。#75 の「背面でも録音を続ける」は廃止）。5分以内に開き直すと自動で聞き取りを再開し、ボタンを押した時点のカーソル位置へ入れる。ボタンを押さずに終わった録音（中断など）は入力しない。開いた直後の自動録音と、離れる瞬間の保存は実機で未確認
-- 録音中にアプリを切り替えると、iOS がキーボードの画面（`KeyboardViewController`）を破棄して作り直すことがある（プロセスは残る。実機のログで確認）。同時に動かせる音声認識の数には上限があり、超えると `SFSpeechErrorDomain Code=16`（`insufficientResources`）で失敗する。破棄のときに `Transcriber` を `cancel()` しないと認識が裏に残り、以後の録音がすべて失敗する（#103）
+- キーボードが画面から外れても録音を続ける（#112。#102 の「離れたらマイクを閉じる」は、移っている間の声が抜けるため廃止）。画面外は最長60秒で、超えたら文を保持する。次に出た画面が録音を引き継ぎ、停止ボタンを押した画面のカーソル位置へ入れる。ボタンを押さずに終わった録音（中断・時間切れ）は入力せず保持し、5分以内に開き直すと自動で聞き取りを再開する。背面で録音が続くか、`WKWebView` を別の画面へ移しても切れないかは実機で未確認（共有ログの「画面外で受け取った音声」の秒数で分かる）
+- 録音中にアプリを切り替えると、iOS がキーボードの画面（`KeyboardViewController`）を破棄して作り直すことがある（プロセスは残る。実機のログで確認）。同時に動かせる音声認識の数には上限があり、超えると `SFSpeechErrorDomain Code=16`（`insufficientResources`）で失敗する。録音と `Transcriber` は画面に持たせず `DictationSession`（プロセスで1つ）が持つ。画面ごとに作ると、認識が裏に残って以後の録音がすべて失敗する（#103）
 - キーボードの下の帯の地球儀とマイクは iOS が出す（Face ID 搭載機）。マイクは `hasDictationKey = true` で消せるとされる（Apple の資料。実機では未確認。#114。`viewDidLoad` では効かないという他のアプリの報告があり、`viewDidAppear` で設定する）が、押したときの動きは変えられず、帯の中に自前のキーも置けない。地球儀は消せない
 - 元のアプリへ自動で戻る非公開 API（`_systemNavigationAction`）は実機で失敗した
 - キーボードのフルアクセスが必要。マイク・音声認識の許可は本体アプリで取り、キーボードの Info.plist にも利用目的の説明文が要る
