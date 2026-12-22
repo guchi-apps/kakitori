@@ -37,7 +37,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力、面の切り替えと手入力の反映
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
-  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わない（`textReplacer: .empty`）。ライセンス表示は `ios/App/Licenses.txt`
+  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）

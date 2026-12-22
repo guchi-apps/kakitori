@@ -2,6 +2,7 @@
 """Linux（CI・サブPC）でもできる軽い点検。ビルドの代わりにはならない。
 
 - ios/project.yml が YAML として読め、各ターゲットの sources が実在する
+- 依存の版を固定する ios/Package.resolved が project.yml の exactVersion と合っている
 - 各ターゲットが iPhone 専用（TARGETED_DEVICE_FAMILY はターゲットに書かないと効かない）
 - 取り込んだ MIT ライセンスのコードの出典表記が残っている
 - API キーらしき文字列がソースに入っていない
@@ -11,6 +12,7 @@
 
   python3 ios/scripts/check-project.py
 """
+import json
 import pathlib
 import re
 import sys
@@ -36,6 +38,12 @@ for name, target in targets.items():
         path = source if isinstance(source, str) else source.get("path", "")
         if not (IOS / path).is_dir():
             errors.append(f"ターゲット {name} の sources が見つかりません: ios/{path}")
+
+pins = {pin["location"]: pin["state"].get("version")
+        for pin in json.loads((IOS / "Package.resolved").read_text(encoding="utf-8"))["pins"]}
+for name, package in (spec.get("packages") or {}).items():
+    if pins.get(package.get("url")) != package.get("exactVersion"):
+        errors.append(f"ios/Package.resolved の {name} の版が project.yml の exactVersion と違います")
 
 capture = IOS / "Keyboard" / "WebAudioCapture.swift"
 if capture.exists() and "stephancill/ios-keyboard-dictation" not in capture.read_text(encoding="utf-8"):

@@ -31,6 +31,8 @@ final class KeyboardViewController: UIInputViewController {
     private let alphabetView = AlphabetKeyboardView()
     private let composer = KanaComposer()
     private var composingDocument: UUID?
+    /// 入力を始めた時点のカーソルより後ろの文。下線付きの文字はカーソルより前にあるので、入力中は変わらない
+    private var composingContextAfter = ""
     /// 最後に使った面。フルアクセスが無くても覚えられるように、拡張の中に保存する
     private static let faceKey = "keyboardFace"
     private var phase = Phase.idle
@@ -39,9 +41,9 @@ final class KeyboardViewController: UIInputViewController {
     private var notice: String?
     /// 直前に音声入力した文。取り消しの対象。フィラーだけで何も入れなかったときは空文字
     private var lastInserted: String?
-    /// 整形や単語帳で文が変わったときの認識結果。「整形前に戻す」の対象
+    /// 整形や単語帳で文が変わったときの認識結果。「認識結果に戻す」の対象
     private var restorableRaw: String?
-    /// 直前の入力を残した履歴の ID。「整形前に戻す」で記録も書き換える
+    /// 直前の入力を残した履歴の ID。「認識結果に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
     /// 整形を待っている文（単語帳で置き換えた後の `text` と、認識結果の `raw`）と、その通信
     private var pending: (text: String, raw: String)?
@@ -156,8 +158,21 @@ final class KeyboardViewController: UIInputViewController {
         if !composer.isEmpty,
            composingDocument != textDocumentProxy.documentIdentifier || !textDocumentProxy.hasText {
             composer.clear()
+            kanaPad.endToggle()
             renderCandidates()
         }
+        discardCompositionIfCursorMoved()
+    }
+
+    /// 同じ欄の別の位置へカーソルが移っていたら、読みを持ち越さない（新しい位置に重ねて入るのを防ぐ）。
+    /// 後ろの文が同じ位置どうし（行末から別の行末など）の移動は見分けられない
+    @discardableResult
+    private func discardCompositionIfCursorMoved() -> Bool {
+        guard !composer.isEmpty,
+              (textDocumentProxy.documentContextAfterInput ?? "") != composingContextAfter else { return false }
+        // 移る前の文字が下線付きのまま残っていても、消さずに確定する
+        finishComposition()
+        return true
     }
 
     // MARK: - 面の切り替えと手入力
@@ -182,6 +197,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func perform(_ action: KeyAction) {
+        var action = action
+        if discardCompositionIfCursorMoved() {
+            switch action {
+            // 「次候補」「確定」「小゛゜」のつもりの打鍵で、移った先に空白や改行を入れない
+            case .space, .enter, .modify: return
+            // 連打の置き換えで、移った先の文字を消さない
+            case .kana(let character, _): action = .kana(character, toggled: false)
+            default: break
+            }
+        }
         switch action {
         case .kana(let character, let toggled):
             typeKana(character, toggled: toggled)
@@ -222,6 +247,7 @@ final class KeyboardViewController: UIInputViewController {
         forgetLastInserted()
         if composer.selected != nil { confirmComposition() }
         composingDocument = textDocumentProxy.documentIdentifier
+        if composer.isEmpty { composingContextAfter = textDocumentProxy.documentContextAfterInput ?? "" }
         if toggled, !composer.isEmpty {
             composer.replaceLast(with: character)
         } else {
@@ -232,7 +258,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
     private func selectCandidate(_ index: Int) {
-        guard composer.candidates.indices.contains(index) else { return }
+        guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
         kanaPad.endToggle()
         let text = composer.commit(composer.candidates[index])
         textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
@@ -484,7 +510,7 @@ final class KeyboardViewController: UIInputViewController {
                         after: textDocumentProxy.documentContextAfterInput)
     }
 
-    /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「整形前に戻す」を出す
+    /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「認識結果に戻す」を出す
     private func insert(_ text: String, raw: String, notice: String) {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         if !text.isEmpty { textDocumentProxy.insertText(text) }
@@ -530,7 +556,7 @@ final class KeyboardViewController: UIInputViewController {
         render()
     }
 
-    /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「整形前に戻す」
+    /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「認識結果に戻す」
     @objc private func restoreTapped() {
         if let held {
             return insert(held.text, raw: held.raw, notice: "入力しました（\(held.text.count)文字）")
@@ -547,7 +573,7 @@ final class KeyboardViewController: UIInputViewController {
                 InputHistory.revertToRaw(lastHistoryID, from: text, to: raw)
             }
             lastInserted = raw
-            notice = "整形前の文に戻しました"
+            notice = "認識結果に戻しました"
         } else {
             lastInserted = nil
             notice = "カーソルの前が変わったため、戻せません"
@@ -640,7 +666,7 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.kanaButton.isEnabled = phase == .idle
         keyboardView.alphabetButton.isEnabled = phase == .idle
         keyboardView.undoButton.isEnabled = phase == .idle && lastInserted?.isEmpty == false
-        keyboardView.restoreButton.configuration?.title = held == nil ? "整形前に戻す" : "ここに入力"
+        keyboardView.restoreButton.configuration?.title = held == nil ? "認識結果に戻す" : "ここに入力"
         keyboardView.restoreButton.isHidden = phase != .idle || (held == nil && restorableRaw == nil)
     }
 
