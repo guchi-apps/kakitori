@@ -1,5 +1,6 @@
 // 出典: https://github.com/stephancill/ios-keyboard-dictation (MIT License, Copyright (c) 2026 Stephan Cilliers)
-// Sources/KeyboardDictationDemoKeyboard/WebAudioCapture.swift をそのまま取り込んだもの。
+// Sources/KeyboardDictationDemoKeyboard/WebAudioCapture.swift を取り込んだもの。
+// kakitori で改変: 別の画面のビューへ付け替えられるようにし、背面でも録音が続くよう心拍の打ち切りを延ばした（#112）。
 
 import UIKit
 import WebKit
@@ -22,6 +23,7 @@ final class WebAudioCapture: NSObject {
     private(set) var isCapturing = false
     private let webView: WKWebView
     private var heartbeat: Timer?
+    private var hasLoaded = false
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -39,9 +41,13 @@ final class WebAudioCapture: NSObject {
     }
 
     /// The web view must live in the keyboard's view hierarchy for WebKit to capture.
+    /// 画面が作り直されたら、同じ web view を新しいビューへ移す
     func attach(to view: UIView) {
+        guard webView.superview !== view else { return }
         view.addSubview(webView)
         view.sendSubviewToBack(webView)
+        guard !hasLoaded else { return }
+        hasLoaded = true
         // https base URL gives the page a secure context, which getUserMedia requires.
         webView.loadHTMLString(Self.page, baseURL: URL(string: "https://keyboard-dictation.invalid/"))
     }
@@ -61,13 +67,6 @@ final class WebAudioCapture: NSObject {
         guard isCapturing else { return }
         webView.evaluateJavaScript("stopCapture(); 0")
         finish(reason: "stopped")
-    }
-
-    func tearDown() {
-        stop()
-        webView.stopLoading()
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "capture")
-        webView.removeFromSuperview()
     }
 
     private func finish(reason: String) {
@@ -148,7 +147,7 @@ final class WebAudioCapture: NSObject {
         context.onstatechange = () => { if (context.state !== 'running') interrupted('context-' + context.state); };
         if (audioSession) audioSession.onstatechange = () => { if (audioSession.state === 'interrupted') interrupted('audio-session-interrupted'); };
         lastHeartbeat = performance.now();
-        watchdog = setInterval(() => { if (performance.now() - lastHeartbeat > 3000) interrupted('native-heartbeat-expired'); }, 500);
+        watchdog = setInterval(() => { if (performance.now() - lastHeartbeat > 65000) interrupted('native-heartbeat-expired'); }, 500);
         const step = context.sampleRate / targetRate;
         let position = 0, sum = 0, count = 0;
         processor.onaudioprocess = event => {
