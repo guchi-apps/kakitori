@@ -164,7 +164,6 @@ final class KeyboardViewController: UIInputViewController {
         if !composer.isEmpty,
            composingDocument != textDocumentProxy.documentIdentifier || !textDocumentProxy.hasText {
             composer.clear()
-            kanaPad.endToggle()
             renderCandidates()
         }
         discardCompositionIfCursorMoved()
@@ -205,19 +204,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func perform(_ action: KeyAction) {
-        var action = action
         if discardCompositionIfCursorMoved() {
             switch action {
             // 「次候補」「確定」「小゛゜」のつもりの打鍵で、移った先に空白や改行を入れない
             case .space, .enter, .modify: return
-            // 連打の置き換えで、移った先の文字を消さない
-            case .kana(let character, _): action = .kana(character, toggled: false)
             default: break
             }
         }
         switch action {
-        case .kana(let character, let toggled):
-            typeKana(character, toggled: toggled)
+        case .kana(let character):
+            typeKana(character)
         case .text(let text):
             type(text)
         case .deleteDown:
@@ -234,7 +230,7 @@ final class KeyboardViewController: UIInputViewController {
         case .enter:
             if composer.isEmpty { type("\n") } else { confirmComposition() }
         case .cursor(let offset):
-            // 入力中は読みの中を動かさない（▶ は連打を区切るだけ）
+            // 入力中は読みの中を動かさない
             if composer.isEmpty {
                 typedWord = ""
                 textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
@@ -249,12 +245,9 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    private func typeKana(_ character: String, toggled: Bool) {
+    private func typeKana(_ character: String) {
         // 読みが無いときの句読点や括弧は、変換せずにそのまま入れる
-        if composer.isEmpty, "、。？！…「」".contains(character) {
-            if toggled { textDocumentProxy.deleteBackward() }
-            return type(character)
-        }
+        if composer.isEmpty, "、。？！…「」".contains(character) { return type(character) }
         forgetLastInserted()
         if composer.selected != nil { confirmComposition() }
         composingDocument = textDocumentProxy.documentIdentifier
@@ -262,18 +255,13 @@ final class KeyboardViewController: UIInputViewController {
             composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
             composingIsTest = TestTyping.isActive
         }
-        if toggled, !composer.isEmpty {
-            composer.replaceLast(with: character)
-        } else {
-            composer.append(character)
-        }
+        composer.append(character)
         showComposition()
     }
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
     private func selectCandidate(_ index: Int) {
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
-        kanaPad.endToggle()
         let text = composer.commit(composer.candidates[index])
         textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
         textDocumentProxy.unmarkText()
@@ -292,7 +280,6 @@ final class KeyboardViewController: UIInputViewController {
         guard !composer.isEmpty else { return }
         textDocumentProxy.unmarkText()
         composer.clear()
-        kanaPad.endToggle()
         renderCandidates()
     }
 
