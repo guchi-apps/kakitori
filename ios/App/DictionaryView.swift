@@ -36,7 +36,7 @@ struct DictionaryView: View {
             } header: {
                 Text("単語（\(state.words.count)/\(WordDictionary.limit)）")
             } footer: {
-                Text("登録した単語は、次の音声入力から反映します。整形がオンのときは、単語の一覧も Anthropic の API へ送ります。")
+                Text("次の音声入力から反映します。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは単語の一覧も Anthropic の API へ送ります。")
             }
             .listRowBackground(Theme.card)
 
@@ -61,7 +61,7 @@ struct DictionaryView: View {
                 } header: {
                     Text("候補")
                 } footer: {
-                    Text("履歴に何度も出るカタカナ語と英字の語です。")
+                    Text("履歴に何度も出るカタカナ語と英字の語、手で何度も打った漢字・カタカナ・英字の語です。")
                 }
                 .listRowBackground(Theme.card)
             }

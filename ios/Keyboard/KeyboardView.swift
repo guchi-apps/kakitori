@@ -19,7 +19,7 @@ enum KeyAction {
     case switchFace(KeyboardFace)
 }
 
-/// 声の面。上から、文字起こしの帯（整形前に戻す・取り消し付き）・話すボタン・基本キー。
+/// 声の面。上から、文字起こしの帯（認識結果に戻す・取り消し付き）・話すボタン・基本キー。
 /// 状態は持たず、`KeyboardViewController` が `showBand` と `showMic` で反映する。
 final class KeyboardView: UIView {
     enum BandStyle {
@@ -142,7 +142,7 @@ final class KeyboardView: UIView {
         undo.imagePadding = 4
         undo.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12)
         undoButton.configuration = undo
-        restoreButton.configuration = Self.bandButtonConfiguration(title: "整形前に戻す")
+        restoreButton.configuration = Self.bandButtonConfiguration(title: "認識結果に戻す")
         restoreButton.isHidden = true
         for button in [restoreButton, undoButton] {
             button.setContentHuggingPriority(.required, for: .horizontal)

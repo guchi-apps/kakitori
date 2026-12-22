@@ -7,7 +7,7 @@ name: iOS TestFlight
 #   - .xcodeproj はコミットしないので、ランナーで xcodegen して作る
 #   - 版は version.json、名前と Bundle ID は ios/project.yml から読む
 #
-#   判定 → [署名なしアーカイブ → 権限を付ける → クラウド署名で書き出し → 権限を確かめる → アップロード] → [処理待ち → 内部グループへ配布 → 印を付ける]
+#   判定 → [署名なしアーカイブ → 権限を付ける → クラウド署名で書き出し → 権限を確かめる → アップロード] → [処理待ち → 内部グループへ配布 → 印を付ける → Release を作る]
 #
 # アーカイブは署名せず、書き出しでクラウド署名する（App Store Connect API キー＋ -allowProvisioningUpdates）。
 # アーカイブから署名すると、使い捨てランナーが実行のたびに開発用証明書を作り、チームの上限に達する。
@@ -225,3 +225,17 @@ jobs:
             echo "- v${VERSION} (build ${BUILD}) を内部テストグループへ配布しました（\`${SHA:0:7}\`）"
             echo "- iPhone の TestFlight で自動アップデートをオンにしていれば、そのまま入れ替わります"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # IssueDeck のリリース履歴は GitHub Release を一覧にする（#92）。配布できた版にだけ作る。
+      # 同じ版の Release があれば何もしない（同じ版を配り直したとき）
+      - name: GitHub Release（v<版>）を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "v${VERSION} の Release は作成済みです。"
+            exit 0
+          fi
+          git tag "v${VERSION}" "$SHA"
+          git push origin "v${VERSION}"
+          gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" --generate-notes

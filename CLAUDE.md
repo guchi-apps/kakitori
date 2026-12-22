@@ -15,8 +15,8 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 新方式の公開フロー（`release/<番号>`、issue-deck#5712）。公開画面で kakitori を新方式へ切り替える（issue-deck#6426 の本番反映後。#30）までは、画面に出る旧方式（候補の作成→検証→公開準備→本番反映。caller は `.github/workflows/release-develop-to-main.yml`）で公開する。
 
 1. IssueDeck の公開画面で「公開する」を押す → リリースブランチの作成・点検 → 版上げ（`.github/workflows/release-flow-version.yml` が `version.json` を書き換える）→ 本番反映（main へマージ）
-2. TestFlight の配布（`ios-testflight.yml`）を待つか、Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない。公開しても `v<版>` のタグは付かないので、過去の版は SHA で指定する（`git log origin/main --first-parent --format='%h %cs %s' -- version.json`）
-3. iPhone で確かめ、IssueDeck の画面の稼働確認に答える（`deploy.yml` が無いので自動では判定されない）
+2. TestFlight の配布（`ios-testflight.yml`）を待つか、Mac mini で `ios/scripts/install-on-iphone.sh` を実行する。origin/main の先頭（`KAKITORI_REF` で版を指定可）を一時 worktree に取り出し、xcodegen → 署名付きビルド（`MARKETING_VERSION` は `version.json` から）→ iPhone にインストール・起動。git の状態は変えない。過去の版は `v<版>` のタグで指定する（v0.5.0 以前はタグが無いので SHA。`git log origin/main --first-parent --format='%h %cs %s' -- version.json`）
+3. TestFlight の配布に成功すると `ios-testflight.yml` が `v<版>` のタグと GitHub Release を作る。実機の確認は、IssueDeck のリリース履歴で版ごとに記録する（#92）。公開を稼働確認の質問で止めない扱いは IssueDeck 側の設定で、反映されるまでは画面の質問に答える
 - 版の起点は `main` の `version.json`。無いと版上げは失敗する（caller の `bump-command` が止める）。`bump-command` は2つの caller で同じにする
 - 版番号の正はルートの `version.json`。`ios/project.yml` の `MARKETING_VERSION` は Xcode で直接開いたときの既定値で、リリースでは上書きされる
 - エージェントはリリースしない（実機の確認が要るため）
@@ -37,12 +37,14 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、文字起こし、結果の入力、面の切り替えと手入力の反映
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
-  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わない（`textReplacer: .empty`）。ライセンス表示は `ios/App/Licenses.txt`
+  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
+  - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音はしない
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
+  - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
   - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
@@ -58,14 +60,15 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## 手入力
 
-- 打った文は履歴に残さず、どこにも送らない
+- 打った文は履歴に残さず、どこにも送らない。単語帳の候補のために、確定した変換と英字の語・回数だけを持つ（`ios/Shared/TypedWords.swift`。読みは持たない。「入力した文を残す」がオフなら数えず消す。パスワード・メール・URL の欄は数えない。#87）
 - 変換の辞書はキーボード拡張のメモリを使うので、かなを最初に打つまで読み込まない。録音と同居してメモリ上限に収まるかは実機で未確認
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
 
 - バックグラウンドの本体アプリは、無音再生で生かしていても新しくマイクを開けない（`'what'` で拒否）。PiP の小窓が出ていれば開ける
 - キーボード拡張内の `WKWebView` + `getUserMedia` なら、本体アプリも PiP も無しで録音できる。`WKWebView` は表示中のビューに置いたままにする（1×1 pt・透明度 0.01）。HTML は `https://` のベース URL で読み込む
-- 録音中にアプリを切り替えても、キーボードは録音を止めない（#75）。画面外で確定した文は保留し、録音を始めた入力欄へ戻ったときに入れる。ただし背面で録音が続くかは実機で未確認（共有ログの「画面から外れたが録音を続ける」の後に終了理由が出るかで分かる）
+- キーボードが画面から外れたらマイクを閉じ、聞き取った文を保持する（#102。#75 の「背面でも録音を続ける」は廃止）。5分以内に開き直すと自動で聞き取りを再開し、ボタンを押した時点のカーソル位置へ入れる。ボタンを押さずに終わった録音（中断など）は入力しない。開いた直後の自動録音と、離れる瞬間の保存は実機で未確認
+- 録音中にアプリを切り替えると、iOS がキーボードの画面（`KeyboardViewController`）を破棄して作り直すことがある（プロセスは残る。実機のログで確認）。同時に動かせる音声認識の数には上限があり、超えると `SFSpeechErrorDomain Code=16`（`insufficientResources`）で失敗する。破棄のときに `Transcriber` を `cancel()` しないと認識が裏に残り、以後の録音がすべて失敗する（#103）
 - 元のアプリへ自動で戻る非公開 API（`_systemNavigationAction`）は実機で失敗した
 - キーボードのフルアクセスが必要。マイク・音声認識の許可は本体アプリで取り、キーボードの Info.plist にも利用目的の説明文が要る
 
