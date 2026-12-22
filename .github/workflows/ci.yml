@@ -1,7 +1,7 @@
 name: CI
 
-# Linux でできる軽い点検だけを行う。Swift のビルドはしない（macOS ランナーは private リポジトリでは
-# 分単価が高いため置かない）。ビルドの確認はサブPCから ios/scripts/remote-build-check.sh で Mac mini に頼む。
+# Linux でできる軽い点検だけを行う。Swift のビルドはここではせず、サブPCから
+# ios/scripts/remote-build-check.sh で Mac mini に頼む。
 on:
   pull_request:
     branches:
