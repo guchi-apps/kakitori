@@ -58,7 +58,7 @@ enum InputHistory {
         return entry.id
     }
 
-    /// 「整形前に戻す」で入力欄の文を認識結果に置き換えたとき、記録も認識結果に合わせる
+    /// 「認識結果に戻す」で入力欄の文を認識結果に置き換えたとき、記録も認識結果に合わせる
     static func revertToRaw(_ id: UUID?, from text: String, to raw: String) {
         addToStats(characters: raw.count - text.count, at: Date(), counted: false)
         guard let id, let directory = directory(),

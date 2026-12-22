@@ -25,7 +25,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .card(padding: 2)
-            SectionNote("固有名詞などを登録すると、音声入力で正しい表記になりやすくなります")
+            SectionNote("固有名詞などを登録すると、音声入力の表記を直せます。整形がオフのときに直るのは、「聞き取られ方」を書いた単語だけです")
 
             SectionTitle("整形（Claude API）")
             VStack(spacing: 0) {
