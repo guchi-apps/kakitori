@@ -17,7 +17,7 @@ enum WordDictionary {
     static let limit = 100
     /// 短い表記は無関係な語の一部まで置き換えるので、この長さ未満の聞き取られ方は使わない
     static let minimumAliasLength = 2
-    /// 履歴にこの回数以上出た語を候補にする
+    /// 履歴に出た回数と手で打った回数の合計がこれ以上の語を候補にする
     private static let candidateThreshold = 3
     private static let candidateLimit = 10
 
@@ -102,10 +102,11 @@ enum WordDictionary {
     private static let candidatePattern = try! NSRegularExpression(
         pattern: "[ァ-ヴ][ァ-ヴー]{2,}|[A-Za-z][A-Za-z0-9+#.-]*[A-Za-z0-9+#]")
 
-    /// 入力した文に何度も出る語のうち、まだ登録も「出さない」もしていないもの。多い順
-    static func candidates(from texts: [String], words: [DictionaryWord], dismissed: [String]) -> [String] {
+    /// 入力した文に何度も出る語と手で何度も打った語（`typed`）のうち、まだ登録も「出さない」もしていないもの。多い順
+    static func candidates(from texts: [String], typed: [String: Int], words: [DictionaryWord],
+                           dismissed: [String]) -> [String] {
         let known = Set((words.flatMap { [$0.word] + $0.aliases } + dismissed).map { $0.lowercased() })
-        var counts: [String: Int] = [:]
+        var counts = typed
         for text in texts {
             let range = NSRange(text.startIndex..., in: text)
             for match in candidatePattern.matches(in: text, range: range) {

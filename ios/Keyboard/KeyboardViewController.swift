@@ -54,6 +54,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 録音を始めた入力欄。画面から外れている間に確定した文を、この欄へ戻ったときに入れる
     private var recordingDocument: UUID?
     private var isOnScreen = false
+    /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
+    private var typedWord = ""
+    private var typedDocument: UUID?
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
     /// 画面から外れたまま録音を続けられる長さ。止める手段が見えないので、超えたら確定して保留する
@@ -120,6 +123,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         stopDeleting()
         finishComposition()
+        countTypedWord()
         isOnScreen = false
         // 整形を待っている間に閉じられたら、認識結果が消えないよう先に入力する
         insertPendingRaw()
@@ -154,6 +158,7 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         applyKeyboardAppearance()
+        checkTypedWordField()
         // 別の入力欄へ移った・アプリが欄を空にした（送信など）ときは、入力中の読みを捨てる
         if !composer.isEmpty,
            composingDocument != textDocumentProxy.documentIdentifier || !textDocumentProxy.hasText {
@@ -189,6 +194,8 @@ final class KeyboardViewController: UIInputViewController {
         guard phase == .idle else { return }
         stopDeleting()
         finishComposition()
+        // 数字の面は英字の続きを打つことがあるので、区切りにしない
+        if face == .voice || face == .kana { countTypedWord() }
         forgetLastInserted()
         // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
         if face == .voice { composer.releaseConverter() }
@@ -227,7 +234,10 @@ final class KeyboardViewController: UIInputViewController {
             if composer.isEmpty { type("\n") } else { confirmComposition() }
         case .cursor(let offset):
             // 入力中は読みの中を動かさない（▶ は連打を区切るだけ）
-            if composer.isEmpty { textDocumentProxy.adjustTextPosition(byCharacterOffset: offset) }
+            if composer.isEmpty {
+                typedWord = ""
+                textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+            }
         case .modify:
             guard let last = composer.reading.last else { return type("^_^") }
             guard composer.selected == nil, let next = KanaModifier.next(of: last) else { return }
@@ -263,6 +273,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = composer.commit(composer.candidates[index])
         textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
         textDocumentProxy.unmarkText()
+        recordTypedWords(text)
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
@@ -592,8 +603,50 @@ final class KeyboardViewController: UIInputViewController {
 
     private func type(_ text: String) {
         insertPendingRaw()
+        let continuesWord = text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
+        // 改行で送信されると欄が空になるので、入れる前に数える
+        if !continuesWord { countTypedWord() }
         textDocumentProxy.insertText(text)
+        if continuesWord {
+            typedWord += text
+            typedDocument = textDocumentProxy.documentIdentifier
+        }
         forgetLastInserted()
+    }
+
+    // MARK: - 打った語を数える
+
+    /// 入力欄の移動と、アプリ側で欄が空になったことを反映する
+    private func checkTypedWordField() {
+        guard !typedWord.isEmpty else { return }
+        if typedDocument != textDocumentProxy.documentIdentifier {
+            typedWord = ""
+        } else if !textDocumentProxy.hasText {
+            // アプリの送信ボタンで欄が空になったときは、そこまでを 1 語にする
+            countTypedWord(fieldCleared: true)
+        }
+    }
+
+    /// 打ち終えた英字の語を数える。`fieldCleared` でなければ、カーソルの前が打ったとおりのときだけ数える
+    private func countTypedWord(fieldCleared: Bool = false) {
+        let word = typedWord
+        typedWord = ""
+        guard !word.isEmpty else { return }
+        if !fieldCleared {
+            guard let before = textDocumentProxy.documentContextBeforeInput, before.hasSuffix(word) else { return }
+            // 元からあった語の後ろに書き足したときは、途中の切れ端なので数えない
+            if let previous = before.dropLast(word.count).last,
+               previous.isASCII, previous.isLetter || previous.isNumber { return }
+        }
+        recordTypedWords(word)
+    }
+
+    /// パスワード・メールアドレス・URL の欄で打った語は残さない
+    private func recordTypedWords(_ text: String) {
+        let keyboardType = textDocumentProxy.keyboardType ?? .default
+        guard hasFullAccess, textDocumentProxy.isSecureTextEntry != true,
+              keyboardType != .emailAddress, keyboardType != .URL else { return }
+        TypedWords.record(text)
     }
 
     /// 押した瞬間に 1 文字消し、押し続けると連続で消す
@@ -612,7 +665,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func deleteOnce() {
-        guard !composer.isEmpty else { return textDocumentProxy.deleteBackward() }
+        guard !composer.isEmpty else {
+            if !typedWord.isEmpty { typedWord.removeLast() }
+            return textDocumentProxy.deleteBackward()
+        }
         composer.deleteLast()
         showComposition()
     }

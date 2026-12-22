@@ -220,7 +220,7 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。外部へは送りません。残したくないときは設定で止められます。")
+            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。外部へは送りません。残したくないときは設定で止められます。")
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
