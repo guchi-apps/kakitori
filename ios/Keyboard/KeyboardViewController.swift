@@ -55,21 +55,20 @@ final class KeyboardViewController: UIInputViewController {
     private var pending: (text: String, raw: String, isTest: Bool)?
     private var polishTask: Task<Void, Never>?
     private var pendingTarget: InsertionTarget?
-    /// 入力先が変わって入れずにいる文。「ここに入力」で入れる
-    private var held: (text: String, raw: String, isTest: Bool, document: UUID?)?
-    /// 録音を始めた入力欄。画面から外れている間に確定した文を、この欄へ戻ったときに入れる
-    private var recordingDocument: UUID?
+    /// この録音が書き込む `DictationDraft` の番号
+    private var draftID: UUID?
+    /// この録音より前に聞き取って、まだ入力していない認識結果。続きを後ろにつなげる
+    private var baseText = ""
+    /// ボタンを押さずに録音が終わる（画面から外れた・中断した）。確定した文は入力せずに保持する
+    private var keepsResult = false
+    /// 画面を出したあと、録音の準備ができたら聞き取りを再開する
+    private var wantsResume = false
     private var isOnScreen = false
     /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
     private var typedWord = ""
     private var typedDocument: UUID?
     private var deleteTimer: Timer?
     private var finalizeTimer: Timer?
-    /// 画面から外れたまま録音を続けられる長さ。止める手段が見えないので、超えたら確定して保留する
-    private var offScreenTimer: Timer?
-    private static let offScreenLimit: TimeInterval = 60
-    /// false にすると、画面から外れた時点で録音を止めて確定する（実機で背面の録音が続かなかったときの切り替え用）
-    private static let keepsRecordingOffScreen = true
     private var haptic: UIImpactFeedbackGenerator?
 
     // 録音と文字起こし
@@ -93,6 +92,7 @@ final class KeyboardViewController: UIInputViewController {
         webCapture.onReady = { [weak self] in
             SharedLog.add("web", "WebView 準備完了")
             self?.render()
+            self?.resumeIfNeeded()
         }
         webCapture.onStarted = { [weak self] in self?.webCaptureStarted() }
         webCapture.onAudio = { [weak self] data, rms in self?.appendWebAudio(data, rms: rms) }
@@ -115,8 +115,6 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isOnScreen = true
-        offScreenTimer?.invalidate()
-        offScreenTimer = nil
         talkMode = TalkMode.current
         notice = nil
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
@@ -124,13 +122,11 @@ final class KeyboardViewController: UIInputViewController {
         applyKeyboardAppearance()
         // 録音中や入れていない文があるときは、声の面を出す
         let saved = UserDefaults.standard.string(forKey: Self.faceKey).flatMap(KeyboardFace.init) ?? .voice
-        showFace(phase == .idle && held == nil ? saved : .voice)
-        // アプリを離れている間に確定した文は、録音を始めた入力欄へ戻ったときに入れる
-        if let held, phase == .idle, held.document == textDocumentProxy.documentIdentifier {
-            SharedLog.add("web", "元の入力欄へ戻ったため、保留していた文を入力")
-            insert(held.text, raw: held.raw, isTest: held.isTest, notice: "入力しました（\(held.text.count)文字）")
-        }
+        let holds = heldDraft != nil || DictationDraft.current?.canResume == true
+        showFace(phase == .idle && !holds ? saved : .voice)
         render()
+        wantsResume = true
+        resumeIfNeeded()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -143,17 +139,8 @@ final class KeyboardViewController: UIInputViewController {
         insertPendingRaw()
         lastInserted = nil
         restorableRaw = nil
-        // 録音・文字起こしは止めない。アプリを切り替えても続け、確定した文は戻ったときに入れる
-        if phase == .opening || phase == .recording {
-            guard Self.keepsRecordingOffScreen else { return webCapture.stop() }
-            SharedLog.add("web", "画面から外れたが録音を続ける（phase=\(phase)、録音中=\(webCapture.isCapturing)）")
-            offScreenTimer = Timer.scheduledTimer(withTimeInterval: Self.offScreenLimit, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    SharedLog.add("web", "画面外の録音が上限に達したため確定")
-                    self?.webCapture.stop()
-                }
-            }
-        }
+        wantsResume = false
+        suspendListening()
     }
 
     override func viewWillLayoutSubviews() {
@@ -360,9 +347,18 @@ final class KeyboardViewController: UIInputViewController {
         webSamples = 0
         webPeakRMS = 0
         webStartedAt = Date()
-        recordingDocument = textDocumentProxy.documentIdentifier
-        recordingIsTest = TestTyping.isActive
         notice = nil
+        lastInserted = nil
+        restorableRaw = nil
+        // まだ入力していない文があれば、その続きとして聞き取る
+        let previous = DictationDraft.current
+        baseText = previous?.raw ?? ""
+        // 続きは、話し始めたときの判定を引き継ぐ（#101）
+        recordingIsTest = baseText.isEmpty ? TestTyping.isActive : previous?.isTest == true
+        let draft = DictationDraft(raw: baseText, isTest: recordingIsTest)
+        draft.save()
+        draftID = draft.id
+        keepsResult = false
 
         startTranscriber()
 
@@ -393,33 +389,83 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func webCaptureEnded(_ reason: String) {
-        // 画面外で録音が自然に終わったときも、残った60秒タイマーが後で stop() を呼ばないようにする
-        offScreenTimer?.invalidate()
-        offScreenTimer = nil
         SharedLog.add("web", String(format: "⏹ 終了(%@) %.1f秒 rms最大=%.3f",
                                     reason, Double(webSamples) / WebAudioCapture.sampleRate, webPeakRMS))
         switch phase {
         case .opening:
-            // 開ききる前に止めた（長押しが短すぎた）か、開くのに失敗した
+            // 開ききる前に止めた（長押しが短すぎた・続きを話さず入力する）か、開くのに失敗した
             if reason != "stopped" {
+                stopListening()
                 finishSession(notice: "マイクを開けませんでした")
+            } else if talkMode == .tap, !baseText.isEmpty {
+                commit("")
             } else {
+                stopListening()
                 finishSession(notice: talkMode == .hold ? "長押ししたまま話してください" : nil)
             }
         case .recording:
-            phase = .finalizing
-            transcriber?.finish()
-            // 確定結果が返ってこないときは、途中結果を入力して終える
-            finalizeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.commit(self.partialText)
-                }
+            // "stopped" はボタンで止めたとき。それ以外は中断なので、入力せずに持っておく
+            if reason == "stopped" {
+                stopListening()
+            } else {
+                keepsResult = true
             }
+            finalizeRecording()
             render()
         case .idle, .finalizing, .polishing:
             break
         }
+    }
+
+    /// 音声の終わりを認識へ伝えて、確定した結果を待つ
+    private func finalizeRecording() {
+        phase = .finalizing
+        transcriber?.finish()
+        // 確定結果が返ってこないときは、途中結果で終える
+        finalizeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.commit(self.partialText)
+            }
+        }
+    }
+
+    /// ボタンで止めた（または再開しても失敗する）ので、開き直しても聞き取りを再開しない
+    private func stopListening() {
+        DictationDraft.update(draftID) { $0.isListening = false }
+    }
+
+    /// 画面から外れるときはマイクを閉じ、聞き取った文を保存する。開き直すと続きから聞き取る
+    private func suspendListening() {
+        guard phase == .opening || phase == .recording || (phase == .finalizing && keepsResult) else { return }
+        SharedLog.add("web", "画面から外れたため聞き取りを保持（phase=\(phase)）")
+        keepsResult = true
+        // 確定を待たずにプロセスが止まっても残るように、途中結果を先に保存する
+        let raw = baseText + partialText
+        DictationDraft.update(draftID) {
+            $0.raw = raw
+            $0.savedAt = Date()
+        }
+        switch phase {
+        case .opening:
+            finishSession(notice: nil)
+        case .recording:
+            finalizeRecording()
+            webCapture.stop()
+        case .idle, .finalizing, .polishing:
+            break
+        }
+    }
+
+    /// 聞き取り中のまま離れた文があれば、続きの録音を始める
+    private func resumeIfNeeded() {
+        guard wantsResume, isOnScreen, phase == .idle, webCapture.isReady else { return }
+        wantsResume = false
+        // 長押しは指が離れた状態で録音できない。パスワードの欄では勝手にマイクを開かない
+        guard talkMode == .tap, textDocumentProxy.isSecureTextEntry != true,
+              DictationDraft.current?.canResume == true else { return }
+        SharedLog.add("web", "聞き取りを再開")
+        startRecording()
     }
 
     // MARK: - 文字起こし
@@ -429,18 +475,30 @@ final class KeyboardViewController: UIInputViewController {
         transcriber.onText = { [weak self, weak transcriber] text in
             guard let self, self.transcriber === transcriber else { return }
             self.partialText = text
+            let raw = self.baseText + text
+            DictationDraft.update(self.draftID) {
+                $0.raw = raw
+                $0.savedAt = Date()
+            }
             self.render()
         }
         transcriber.onFinished = { [weak self, weak transcriber] text in
             guard let self, self.transcriber === transcriber else { return }
+            // 録音を止める前に認識側が終わったときは、入力せずに持っておく
+            if self.phase != .finalizing { self.keepsResult = true }
             self.commit(text)
         }
         transcriber.onFailed = { [weak self, weak transcriber] error in
             guard let self, self.transcriber === transcriber else { return }
             SharedLog.add("web", "音声認識エラー: \(error)")
-            // 途中まで認識できていれば入力する。何も無ければ理由を出して止める
+            if self.phase != .finalizing { self.keepsResult = true }
+            // 途中まで認識できていれば使う。何も無ければ理由を出して止める
             if self.partialText.isEmpty {
-                self.finishSession(notice: Transcriber.notice(for: error))
+                // ボタンで止めたあとなら、前に聞き取った文は入力する
+                if !self.keepsResult, !self.baseText.isEmpty { return self.commit("") }
+                let notice = Transcriber.notice(for: error)
+                self.stopListening()
+                self.finishSession(notice: notice)
             } else {
                 self.commit(self.partialText)
             }
@@ -449,14 +507,28 @@ final class KeyboardViewController: UIInputViewController {
         transcriber.start()
     }
 
-    /// 確定した認識結果を受け取って録音を終える。単語帳で直し、設定に応じて整えてから入力する
-    private func commit(_ raw: String) {
-        guard !raw.isEmpty else { return finishSession(notice: "聞き取れませんでした") }
+    /// 確定した認識結果を受け取って録音を終える。ボタンで止めたときは、単語帳で直し、
+    /// 設定に応じて整えてから、いまのカーソル位置へ入力する
+    private func commit(_ heard: String) {
+        let raw = baseText + heard
+        if keepsResult {
+            DictationDraft.update(draftID) { $0.raw = raw }
+            finishSession(notice: raw.isEmpty ? nil : "まだ入力していない文があります")
+            // 確定を待つ間に画面へ戻っていたら、ここで再開する
+            return resumeIfNeeded()
+        }
+        guard !raw.isEmpty else {
+            DictationDraft.remove()
+            return finishSession(notice: "聞き取れませんでした")
+        }
+        DictationDraft.update(draftID) {
+            $0.raw = raw
+            $0.isListening = false
+        }
+        // 画面から外れている間は入れない。開き直して「ここに入力」で入れる
+        guard isOnScreen else { return finishSession(notice: "まだ入力していない文があります") }
         let words = WordDictionary.words
         let text = WordDictionary.apply(raw, words: words)
-        // キーボードが閉じかけているときは、待たせずにそのまま入力する
-        // 画面から外れている間は、いまの入力欄が録音を始めた欄とは限らない。入れずに持っておく
-        guard isOnScreen else { return holdOffScreen(text, raw: raw) }
         guard PolishSetting.isEnabled else {
             return insert(text, raw: raw, isTest: recordingIsTest, notice: "入力しました（\(text.count)文字）")
         }
@@ -518,19 +590,13 @@ final class KeyboardViewController: UIInputViewController {
             return insert(text, raw: raw, isTest: isTest, notice: notice)
         }
         SharedLog.add("polish", "入力先が変わったため保留")
-        held = (text, raw, isTest, pendingTarget?.document)
+        DictationDraft.update(draftID) {
+            $0.text = text
+            $0.savedAt = Date()
+        }
         lastInserted = nil
         restorableRaw = nil
         finishSession(notice: "入力先が変わったため、まだ入力していません")
-    }
-
-    /// 画面から外れている間に確定した文を持っておく。録音を始めた入力欄へ戻ると `viewWillAppear` で入る
-    private func holdOffScreen(_ text: String, raw: String) {
-        SharedLog.add("web", "画面外で確定したため保留（\(text.count)文字）")
-        held = (text, raw, recordingIsTest, recordingDocument)
-        lastInserted = nil
-        restorableRaw = nil
-        finishSession(notice: "戻ったときに入力します")
     }
 
     private func currentTarget() -> InsertionTarget {
@@ -546,7 +612,7 @@ final class KeyboardViewController: UIInputViewController {
         // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
         lastHistoryID = isTest ? nil : InputHistory.record(text: text, raw: raw)
         lastIsTest = isTest
-        held = nil
+        DictationDraft.remove()
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
         finishSession(notice: notice)
@@ -559,6 +625,7 @@ final class KeyboardViewController: UIInputViewController {
         transcriber?.cancel()
         transcriber = nil
         partialText = ""
+        baseText = ""
         phase = next
         // 認識側が先に終わった場合は、録音がまだ続いている
         if webCapture.isCapturing { webCapture.stop() }
@@ -572,7 +639,13 @@ final class KeyboardViewController: UIInputViewController {
 
     // MARK: - 取り消しと基本キー
 
+    /// 帯の右のボタン。まだ入力していない文があれば「破棄」、なければ「取り消し」
     @objc private func undoTapped() {
+        if heldDraft != nil {
+            DictationDraft.remove()
+            notice = "破棄しました"
+            return render()
+        }
         guard let text = lastInserted, !text.isEmpty else { return }
         let unchanged = isBeforeCursor(text)
         lastInserted = nil
@@ -586,10 +659,23 @@ final class KeyboardViewController: UIInputViewController {
         render()
     }
 
+    /// まだ入力していない文
+    private var heldDraft: DictationDraft? {
+        guard let draft = DictationDraft.current, !draft.raw.isEmpty else { return nil }
+        return draft
+    }
+
     /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「認識結果に戻す」
     @objc private func restoreTapped() {
-        if let held {
-            return insert(held.text, raw: held.raw, isTest: held.isTest, notice: "入力しました（\(held.text.count)文字）")
+        if let draft = heldDraft {
+            if let text = draft.text {
+                return insert(text, raw: draft.raw, isTest: draft.isTest, notice: "入力しました（\(text.count)文字）")
+            }
+            draftID = draft.id
+            baseText = draft.raw
+            keepsResult = false
+            recordingIsTest = draft.isTest
+            return commit("")
         }
         guard let raw = restorableRaw, let text = lastInserted else { return }
         restorableRaw = nil
@@ -714,11 +800,20 @@ final class KeyboardViewController: UIInputViewController {
         let hold = talkMode == .hold
         switch phase {
         case .idle:
-            let guide = held != nil ? "まだ入力していない文があります"
-                : hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
-            keyboardView.showBand(hasFullAccess ? notice ?? guide : "フルアクセスをオンにしてください", style: .hint)
+            let draft = heldDraft
+            let guide = hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
+            if !hasFullAccess {
+                keyboardView.showBand("フルアクセスをオンにしてください", style: .hint)
+            } else if let notice {
+                keyboardView.showBand(notice, style: .hint)
+            } else if let draft {
+                keyboardView.showBand(draft.text ?? draft.raw, style: .settled)
+            } else {
+                keyboardView.showBand(guide, style: .hint)
+            }
             if webCapture.isReady {
-                keyboardView.showMic(hold ? "長押しで話す" : "話す", symbol: "mic.fill", style: .idle)
+                let title = hold ? "長押しで話す" : draft == nil ? "話す" : "続きを話す"
+                keyboardView.showMic(title, symbol: "mic.fill", style: .idle)
             } else {
                 keyboardView.showMic("準備中", symbol: nil, style: .busy)
             }
@@ -726,16 +821,18 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showBand("マイクを開いています…", style: .hint)
             keyboardView.showMic("準備中", symbol: nil, style: .busy)
         case .recording:
-            if partialText.isEmpty {
+            let heard = baseText + partialText
+            if heard.isEmpty {
                 keyboardView.showBand("どうぞ、話してください", style: .cue)
                 keyboardView.showMic("", symbol: "circle.fill", style: .recording)
                 keyboardView.micButton.accessibilityLabel = "話してOK"
             } else {
-                keyboardView.showBand(partialText, style: .transcript)
+                keyboardView.showBand(heard, style: .transcript)
                 keyboardView.showMic(hold ? "離すと確定" : "タップで停止", symbol: "stop.fill", style: .recording)
             }
         case .finalizing:
-            keyboardView.showBand(partialText.isEmpty ? "変換中…" : partialText, style: .settled)
+            let heard = baseText + partialText
+            keyboardView.showBand(heard.isEmpty ? "変換中…" : heard, style: .settled)
             keyboardView.showMic("変換中", symbol: nil, style: .busy)
         case .polishing:
             keyboardView.showBand(pending?.text ?? "", style: .settled)
@@ -743,9 +840,12 @@ final class KeyboardViewController: UIInputViewController {
         }
         keyboardView.kanaButton.isEnabled = phase == .idle
         keyboardView.alphabetButton.isEnabled = phase == .idle
-        keyboardView.undoButton.isEnabled = phase == .idle && lastInserted?.isEmpty == false
-        keyboardView.restoreButton.configuration?.title = held == nil ? "認識結果に戻す" : "ここに入力"
-        keyboardView.restoreButton.isHidden = phase != .idle || (held == nil && restorableRaw == nil)
+        let holding = phase == .idle && heldDraft != nil
+        keyboardView.undoButton.configuration?.title = holding ? "破棄" : "取り消し"
+        keyboardView.undoButton.configuration?.image = UIImage(systemName: holding ? "trash" : "arrow.uturn.backward")
+        keyboardView.undoButton.isEnabled = holding || (phase == .idle && lastInserted?.isEmpty == false)
+        keyboardView.restoreButton.configuration?.title = holding ? "ここに入力" : "認識結果に戻す"
+        keyboardView.restoreButton.isHidden = phase != .idle || (!holding && restorableRaw == nil)
     }
 
     /// 入力欄がダークの外観を求めているときは、端末がライトでも合わせる
