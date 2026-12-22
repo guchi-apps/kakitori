@@ -276,13 +276,17 @@ final class FlickPadView: UIView {
     func endToggle() { lastTap = nil }
 
     func showCandidates(_ texts: [String], selected: Int?, composing: Bool) {
-        hintLabel.isHidden = composing || kind == .number
-        candidateBar.show(texts, selected: selected)
-        spaceButton.setTitle(composing ? "次候補" : "空白", for: .normal)
-        returnButton.setTitle(composing ? "確定" : "改行", for: .normal)
-        returnButton.backgroundColor = composing ? .systemBlue : KeyboardView.functionKeyColor
-        returnButton.setTitleColor(composing ? .white : .label, for: .normal)
-        modifyButton?.setTitle(composing ? "小゛゜" : "^_^", for: .normal)
+        // 面の切り替えなどのアニメーションの中で呼ばれても、文字を重ねたり薄くしたりせずに差し替える
+        UIView.performWithoutAnimation {
+            hintLabel.isHidden = composing || kind == .number
+            candidateBar.show(texts, selected: selected)
+            spaceButton.setTitle(composing ? "次候補" : "空白", for: .normal)
+            returnButton.setTitle(composing ? "確定" : "改行", for: .normal)
+            returnButton.backgroundColor = composing ? .systemBlue : KeyboardView.functionKeyColor
+            returnButton.setTitleColor(composing ? .white : .label, for: .normal)
+            modifyButton?.setTitle(composing ? "小゛゜" : "^_^", for: .normal)
+            [spaceButton, returnButton, modifyButton].forEach { $0?.layoutIfNeeded() }
+        }
     }
 
     private func build() {
