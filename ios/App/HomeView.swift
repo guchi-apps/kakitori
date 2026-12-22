@@ -3,6 +3,7 @@ import UIKit
 
 struct HomeView: View {
     @Environment(AppState.self) private var state
+    @State private var showsTestTyping = false
 
     var body: some View {
         let today = state.stat(on: Date())
@@ -27,7 +28,11 @@ struct HomeView: View {
 
             if pending > 0 { SetupCard() }
 
-            ManuscriptCard(characters: today.characters, count: today.count, entries: state.todayEntries)
+            Button { showsTestTyping = true } label: {
+                ManuscriptCard(characters: today.characters, count: today.count, entries: state.todayEntries)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("試し書きを開きます")
 
             if state.stats.values.contains(where: { $0.count > 0 }) {
                 WeekCard(days: state.lastSevenDays)
@@ -41,6 +46,7 @@ struct HomeView: View {
 
             if !state.entries.isEmpty { RecentCard(entries: Array(state.entries.prefix(3))) }
         }
+        .sheet(isPresented: $showsTestTyping) { TestTypingView() }
     }
 }
 
@@ -79,7 +85,8 @@ private struct ManuscriptCard: View {
             HStack {
                 Text(characters == 0 ? "話した文字がここに入ります" : "原稿用紙 \(sheet)枚目")
                 Spacer()
-                Text(characters == 0 ? "200字詰め" : "\(count)回入力")
+                if characters > 0 { Text("\(count)回入力 ·") }
+                Text("タップで試し書き").foregroundStyle(Theme.tint)
             }
             .font(.footnote)
             .foregroundStyle(Theme.subtext)

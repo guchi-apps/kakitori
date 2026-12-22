@@ -45,12 +45,18 @@ final class KeyboardViewController: UIInputViewController {
     private var restorableRaw: String?
     /// 直前の入力を残した履歴の ID。「認識結果に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
+    /// 直前の入力が試し書きのものか。試し書きの文は履歴にも集計にも残さない
+    private var lastIsTest = false
+    /// 録音・かなの変換・英字の語を、試し書きで始めたか。記録の時点では画面が閉じていることがあるので、始めた時点で決める
+    private var recordingIsTest = false
+    private var composingIsTest = false
+    private var typedIsTest = false
     /// 整形を待っている文（単語帳で置き換えた後の `text` と、認識結果の `raw`）と、その通信
-    private var pending: (text: String, raw: String)?
+    private var pending: (text: String, raw: String, isTest: Bool)?
     private var polishTask: Task<Void, Never>?
     private var pendingTarget: InsertionTarget?
     /// 入力先が変わって入れずにいる文。「ここに入力」で入れる
-    private var held: (text: String, raw: String, document: UUID?)?
+    private var held: (text: String, raw: String, isTest: Bool, document: UUID?)?
     /// 録音を始めた入力欄。画面から外れている間に確定した文を、この欄へ戻ったときに入れる
     private var recordingDocument: UUID?
     private var isOnScreen = false
@@ -114,7 +120,7 @@ final class KeyboardViewController: UIInputViewController {
         // アプリを離れている間に確定した文は、録音を始めた入力欄へ戻ったときに入れる
         if let held, phase == .idle, held.document == textDocumentProxy.documentIdentifier {
             SharedLog.add("web", "元の入力欄へ戻ったため、保留していた文を入力")
-            insert(held.text, raw: held.raw, notice: "入力しました（\(held.text.count)文字）")
+            insert(held.text, raw: held.raw, isTest: held.isTest, notice: "入力しました（\(held.text.count)文字）")
         }
         render()
     }
@@ -257,7 +263,10 @@ final class KeyboardViewController: UIInputViewController {
         forgetLastInserted()
         if composer.selected != nil { confirmComposition() }
         composingDocument = textDocumentProxy.documentIdentifier
-        if composer.isEmpty { composingContextAfter = textDocumentProxy.documentContextAfterInput ?? "" }
+        if composer.isEmpty {
+            composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
+            composingIsTest = TestTyping.isActive
+        }
         if toggled, !composer.isEmpty {
             composer.replaceLast(with: character)
         } else {
@@ -273,7 +282,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = composer.commit(composer.candidates[index])
         textDocumentProxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
         textDocumentProxy.unmarkText()
-        recordTypedWords(text)
+        recordTypedWords(text, isTest: composingIsTest)
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
@@ -344,6 +353,7 @@ final class KeyboardViewController: UIInputViewController {
         webPeakRMS = 0
         webStartedAt = Date()
         recordingDocument = textDocumentProxy.documentIdentifier
+        recordingIsTest = TestTyping.isActive
         notice = nil
 
         startTranscriber()
@@ -441,16 +451,17 @@ final class KeyboardViewController: UIInputViewController {
         // 画面から外れている間は、いまの入力欄が録音を始めた欄とは限らない。入れずに持っておく
         guard isOnScreen else { return holdOffScreen(text, raw: raw) }
         guard PolishSetting.isEnabled else {
-            return insert(text, raw: raw, notice: "入力しました（\(text.count)文字）")
+            return insert(text, raw: raw, isTest: recordingIsTest, notice: "入力しました（\(text.count)文字）")
         }
         guard let apiKey = APIKeyStore.read() else {
-            return insert(text, raw: raw, notice: "APIキーが未設定のため、そのまま入力しました")
+            return insert(text, raw: raw, isTest: recordingIsTest, notice: "APIキーが未設定のため、そのまま入力しました")
         }
         polish(text, raw: raw, words: words, apiKey: apiKey)
     }
 
     private func polish(_ text: String, raw: String, words: [DictionaryWord], apiKey: String) {
-        pending = (text, raw)
+        pending = (text, raw, recordingIsTest)
+        let isTest = recordingIsTest
         pendingTarget = currentTarget()
         endCapture(next: .polishing)
         render()
@@ -475,32 +486,32 @@ final class KeyboardViewController: UIInputViewController {
                 let notice = polished.isEmpty ? "フィラーだけだったので入力しませんでした"
                     : polished == text ? "入力しました（\(text.count)文字）"
                     : "整えて入力しました（\(polished.count)文字）"
-                self.deliver(polished, raw: raw, notice: notice)
+                self.deliver(polished, raw: raw, isTest: isTest, notice: notice)
             case .failure(let error):
                 let failure = error as? TextPolisher.Failure
                 SharedLog.add("polish", "整形失敗（\(ms)ms）: \(failure.map { "\($0)" } ?? "unknown")")
-                self.deliver(text, raw: raw, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
+                self.deliver(text, raw: raw, isTest: isTest, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
             }
         }
     }
 
     /// 整形を待たずに、整える前の文を入力する
     private func insertPendingRaw() {
-        guard let (text, raw) = pending else { return }
+        guard let (text, raw, isTest) = pending else { return }
         polishTask?.cancel()
         polishTask = nil
         pending = nil
         SharedLog.add("polish", "整形を中断")
-        deliver(text, raw: raw, notice: "整形をやめて、そのまま入力しました")
+        deliver(text, raw: raw, isTest: isTest, notice: "整形をやめて、そのまま入力しました")
     }
 
     /// 整形を待った文を入れる。待つ間に入力先が変わっていたら、別の場所へ入れずに持っておく
-    private func deliver(_ text: String, raw: String, notice: String) {
+    private func deliver(_ text: String, raw: String, isTest: Bool, notice: String) {
         guard !text.isEmpty, currentTarget() != pendingTarget else {
-            return insert(text, raw: raw, notice: notice)
+            return insert(text, raw: raw, isTest: isTest, notice: notice)
         }
         SharedLog.add("polish", "入力先が変わったため保留")
-        held = (text, raw, pendingTarget?.document)
+        held = (text, raw, isTest, pendingTarget?.document)
         lastInserted = nil
         restorableRaw = nil
         finishSession(notice: "入力先が変わったため、まだ入力していません")
@@ -509,7 +520,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 画面から外れている間に確定した文を持っておく。録音を始めた入力欄へ戻ると `viewWillAppear` で入る
     private func holdOffScreen(_ text: String, raw: String) {
         SharedLog.add("web", "画面外で確定したため保留（\(text.count)文字）")
-        held = (text, raw, recordingDocument)
+        held = (text, raw, recordingIsTest, recordingDocument)
         lastInserted = nil
         restorableRaw = nil
         finishSession(notice: "戻ったときに入力します")
@@ -522,11 +533,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「認識結果に戻す」を出す
-    private func insert(_ text: String, raw: String, notice: String) {
+    private func insert(_ text: String, raw: String, isTest: Bool, notice: String) {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         if !text.isEmpty { textDocumentProxy.insertText(text) }
         // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
-        lastHistoryID = InputHistory.record(text: text, raw: raw)
+        lastHistoryID = isTest ? nil : InputHistory.record(text: text, raw: raw)
+        lastIsTest = isTest
         held = nil
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
@@ -570,7 +582,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「認識結果に戻す」
     @objc private func restoreTapped() {
         if let held {
-            return insert(held.text, raw: held.raw, notice: "入力しました（\(held.text.count)文字）")
+            return insert(held.text, raw: held.raw, isTest: held.isTest, notice: "入力しました（\(held.text.count)文字）")
         }
         guard let raw = restorableRaw, let text = lastInserted else { return }
         restorableRaw = nil
@@ -578,7 +590,9 @@ final class KeyboardViewController: UIInputViewController {
             for _ in 0..<text.count { textDocumentProxy.deleteBackward() }
             textDocumentProxy.insertText(raw)
             // フィラーだけとして何も入れなかった文は記録していないので、ここで初めて記録する
-            if text.isEmpty {
+            if lastIsTest {
+                // 試し書きの文は記録していないので、書き換えるものも無い
+            } else if text.isEmpty {
                 lastHistoryID = InputHistory.record(text: raw, raw: raw)
             } else {
                 InputHistory.revertToRaw(lastHistoryID, from: text, to: raw)
@@ -608,6 +622,7 @@ final class KeyboardViewController: UIInputViewController {
         if !continuesWord { countTypedWord() }
         textDocumentProxy.insertText(text)
         if continuesWord {
+            if typedWord.isEmpty { typedIsTest = TestTyping.isActive }
             typedWord += text
             typedDocument = textDocumentProxy.documentIdentifier
         }
@@ -638,13 +653,13 @@ final class KeyboardViewController: UIInputViewController {
             if let previous = before.dropLast(word.count).last,
                previous.isASCII, previous.isLetter || previous.isNumber { return }
         }
-        recordTypedWords(word)
+        recordTypedWords(word, isTest: typedIsTest)
     }
 
-    /// パスワード・メールアドレス・URL の欄で打った語は残さない
-    private func recordTypedWords(_ text: String) {
+    /// パスワード・メールアドレス・URL の欄と、試し書きで打った語は残さない
+    private func recordTypedWords(_ text: String, isTest: Bool) {
         let keyboardType = textDocumentProxy.keyboardType ?? .default
-        guard hasFullAccess, textDocumentProxy.isSecureTextEntry != true,
+        guard !isTest, hasFullAccess, textDocumentProxy.isSecureTextEntry != true,
               keyboardType != .emailAddress, keyboardType != .URL else { return }
         TypedWords.record(text)
     }
