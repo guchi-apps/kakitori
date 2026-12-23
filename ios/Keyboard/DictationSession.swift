@@ -12,6 +12,8 @@ protocol DictationSessionOwner: AnyObject {
     func dictationHeard(rms: Float)
     /// 録音が終わった。呼ぶ時点で `DictationSession` は idle に戻っている
     func dictationFinished(_ outcome: DictationSession.Outcome)
+    /// 入力先のアプリが前面に戻った。画面が作り直されず、出た通知が来ないことがある
+    func dictationHostBecameActive()
 }
 
 /// 録音と文字起こし。別のアプリや入力欄へ移ると、キーボードの画面は外れたり作り直されたりするが、
@@ -41,7 +43,14 @@ final class DictationSession {
     /// 画面から外れたまま録音を続けられる長さ。止める手段が見えないので、超えたら確定して保持する
     private static let offScreenLimit: TimeInterval = 60
 
+    /// 開く・開き直すのを待つ長さ。返ってこないことがあるので、過ぎたら諦める
+    private static let openLimit: TimeInterval = 8
+    /// 音が戻らないまま、続けて開き直す回数の上限
+    private static let reopenLimit = 2
+
     private(set) var phase = Phase.idle
+    /// 録音中に音が届かなくなり、マイクを開き直している
+    var isReopening: Bool { reopeningSince != nil }
     /// この録音より前に聞き取って、まだ入力していない文を含めた、ここまでの認識結果
     var heard: String { baseText + partialText }
     var isReady: Bool { webCapture.isReady }
@@ -71,6 +80,25 @@ final class DictationSession {
     /// 期限を過ぎたら次の録音まで残し、文の保存時刻がこれより後にならないようにする
     private var offScreenDeadline: Date?
     private var offScreenSamples = 0
+    private var offScreenSilentSamples = 0
+
+    // 音が届いているかの監視（#140）。iOS がマイクをミュートしたまま戻さないと、
+    // 録音は「続いている」のに声が入らない。画面が出ている間だけ見て、止まっていれば開き直す
+    private var watchTimer: Timer?
+    private var lastTickAt = Date()
+    /// 監視の起点。画面が戻った直後や拡張が止められていた後は、ここから数え直す
+    private var watchFrom = Date()
+    /// 最後に音声が届いた時刻（無音も含む）
+    private var lastAudioAt = Date()
+    /// 最後に無音（完全なゼロ）でない音声が届いた時刻。静かな部屋でも普通はゼロにならない
+    private var lastSoundAt = Date()
+    private var reopeningSince: Date?
+    /// 開き直しをまだ始めていない。次の監視で始める
+    private var isReopenPending = false
+    private var reopenCount = 0
+    private var reopenedAt = Date.distantPast
+    /// 文を保持して終えるときに、いつもの案内の代わりに出す理由
+    private var endNotice: String?
 
     private var webSamples = 0
     private var webPeakRMS: Float = 0
@@ -95,12 +123,16 @@ final class DictationSession {
         center.addObserver(forName: .NSExtensionHostWillEnterForeground, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setHostInBackground(false) }
         }
+        center.addObserver(forName: .NSExtensionHostDidBecomeActive, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.owner?.dictationHostBecameActive() }
+        }
     }
 
     // MARK: - 画面との結びつき
 
     /// 画面を出した。録音中なら、以後はこの画面が表示と入力を受け持つ。`WKWebView` も表示中のビューへ移す
     func claim(_ owner: DictationSessionOwner, hostView: UIView?) {
+        if isOffScreen || ownerID != ObjectIdentifier(owner) { watchFrom = Date() }
         self.owner = owner
         ownerID = ObjectIdentifier(owner)
         isVisible = true
@@ -119,14 +151,14 @@ final class DictationSession {
         // 長押しは指が離れた状態で録音できない
         if TalkMode.current == .hold, phase == .opening || phase == .recording {
             keepsResult = true
-            webCapture.stop()
+            endCapture()
         }
         updateOffScreen()
     }
 
     private func setHostInBackground(_ background: Bool) {
         isHostInBackground = background
-        if background { saveHeard() }
+        if background { saveHeard() } else { watchFrom = Date() }
         updateOffScreen()
     }
 
@@ -160,15 +192,17 @@ final class DictationSession {
         offScreenTimer?.invalidate()
         offScreenTimer = nil
         keepsResult = true
-        webCapture.stop()
+        endCapture()
     }
 
     /// 背面で録音が続いたかを実機で確かめるための記録。本文は残さない
     private func logOffScreenAudio() {
         guard offScreenSamples > 0 else { return }
-        SharedLog.add("web", String(format: "画面外で受け取った音声 %.1f秒",
-                                    Double(offScreenSamples) / WebAudioCapture.sampleRate))
+        SharedLog.add("web", String(format: "画面外で受け取った音声 %.1f秒（うち無音 %.1f秒）",
+                                    Double(offScreenSamples) / WebAudioCapture.sampleRate,
+                                    Double(offScreenSilentSamples) / WebAudioCapture.sampleRate))
         offScreenSamples = 0
+        offScreenSilentSamples = 0
     }
 
     // MARK: - 録音
@@ -181,6 +215,7 @@ final class DictationSession {
         webSamples = 0
         webPeakRMS = 0
         offScreenSamples = 0
+        offScreenSilentSamples = 0
         webStartedAt = Date()
         offScreenDeadline = nil
         let previous = DictationDraft.current
@@ -192,9 +227,13 @@ final class DictationSession {
         draftID = draft.id
         keepsResult = false
         stoppedBy = nil
+        endNotice = nil
+        reopenCount = 0
+        reopenedAt = .distantPast
 
         startTranscriber()
         phase = .opening
+        startWatching()
         webCapture.start()
         owner?.dictationChanged()
     }
@@ -202,11 +241,31 @@ final class DictationSession {
     /// 停止ボタン
     func stop() {
         stoppedBy = ownerID
-        webCapture.stop()
+        endCapture()
+    }
+
+    /// 録音を止める。開き直しを待っていてマイクが閉じているときも、止めたことにして先へ進む
+    private func endCapture() {
+        if webCapture.isCapturing {
+            webCapture.stop()
+        } else {
+            captureEnded("stopped")
+        }
     }
 
     private func captureStarted() {
-        guard phase == .opening, webCapture.isCapturing else { return }
+        guard webCapture.isCapturing else { return }
+        lastAudioAt = Date()
+        lastSoundAt = Date()
+        if phase == .recording, isReopening, !isReopenPending {
+            SharedLog.add("web", "✅ マイクを開き直した")
+            reopeningSince = nil
+            reopenedAt = Date()
+            owner?.dictationStarted()
+            owner?.dictationChanged()
+            return
+        }
+        guard phase == .opening else { return }
         let ms = Int((Date().timeIntervalSince(webStartedAt ?? Date())) * 1000)
         SharedLog.add("web", "✅ マイク起動成功（\(ms)ms）")
         phase = .recording
@@ -219,7 +278,16 @@ final class DictationSession {
         guard frames > 0 else { return }
         webSamples += frames
         webPeakRMS = max(webPeakRMS, rms)
-        if isOffScreen { offScreenSamples += frames }
+        if isOffScreen {
+            offScreenSamples += frames
+            if rms == 0 { offScreenSilentSamples += frames }
+        }
+        lastAudioAt = Date()
+        if rms > 0 {
+            lastSoundAt = Date()
+            // 開き直してすぐまた止まるのを繰り返さないよう、しばらく続いてから数え直す
+            if reopenCount > 0, !isReopening, Date().timeIntervalSince(reopenedAt) > 5 { reopenCount = 0 }
+        }
         transcriber?.append(data)
         if phase == .recording { owner?.dictationHeard(rms: rms) }
     }
@@ -242,6 +310,8 @@ final class DictationSession {
                 finish(.ended(notice: TalkMode.current == .hold ? "長押ししたまま話してください" : nil))
             }
         case .recording:
+            // 画面が出ている間の中断は、マイクを開き直して続ける
+            if reason != "stopped", !isOffScreen { return requestReopen(reason) }
             // "stopped" はボタンか時間切れで止めたとき。それ以外は中断なので、入力せずに持っておく
             if reason != "stopped" { keepsResult = true }
             if !keepsResult { stopListening() }
@@ -255,6 +325,7 @@ final class DictationSession {
     /// 音声の終わりを認識へ伝えて、確定した結果を待つ
     private func finalizeRecording() {
         phase = .finalizing
+        stopWatching()
         offScreenTimer?.invalidate()
         offScreenTimer = nil
         transcriber?.finish()
@@ -285,6 +356,77 @@ final class DictationSession {
     /// 文の保存時刻。自動再開の 5 分はここから数える。拡張が長く止められてから戻っても、
     /// 画面外の録音の期限より後にはしない（古い録音を勝手に再開しない）
     private var recordedTime: Date { min(Date(), offScreenDeadline ?? .distantFuture) }
+
+    // MARK: - 音が届いているかの監視
+
+    private func startWatching() {
+        stopWatching()
+        let now = Date()
+        (lastTickAt, watchFrom, lastAudioAt, lastSoundAt) = (now, now, now, now)
+        watchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkAudio() }
+        }
+    }
+
+    private func stopWatching() {
+        watchTimer?.invalidate()
+        watchTimer = nil
+        reopeningSince = nil
+        isReopenPending = false
+    }
+
+    private func checkAudio() {
+        let now = Date()
+        // 拡張が止められていた間は音声も届かない。その時間は数えない
+        if now.timeIntervalSince(lastTickAt) > 3 { watchFrom = now }
+        lastTickAt = now
+        guard !isOffScreen else { return }
+        func elapsed(since date: Date) -> TimeInterval { now.timeIntervalSince(max(date, watchFrom)) }
+
+        switch phase {
+        case .opening:
+            guard elapsed(since: webStartedAt ?? now) > Self.openLimit else { return }
+            let reason = "open-timeout"
+            if webCapture.isCapturing { webCapture.reset(reason: reason) } else { captureEnded(reason) }
+        case .recording:
+            if let since = reopeningSince {
+                if elapsed(since: since) > Self.openLimit {
+                    giveUp()
+                } else if isReopenPending, webCapture.isReady {
+                    isReopenPending = false
+                    webCapture.reopen()
+                }
+            } else if elapsed(since: lastAudioAt) > 3 {
+                requestReopen("音声が届かない")
+            } else if webCapture.isMuted, elapsed(since: lastSoundAt) > 2 {
+                requestReopen("ミュートされたまま")
+            } else if elapsed(since: lastSoundAt) > 6 {
+                requestReopen("無音が続く")
+            }
+        case .idle, .finalizing:
+            break
+        }
+    }
+
+    /// 文字起こしは続けたまま、マイクを開き直す。すぐには開けないことがあるので、次の監視で始める
+    private func requestReopen(_ reason: String) {
+        guard reopenCount < Self.reopenLimit else { return giveUp() }
+        reopenCount += 1
+        SharedLog.add("web", "マイクを開き直す（\(reason)、\(reopenCount)回目）")
+        reopeningSince = Date()
+        isReopenPending = true
+        owner?.dictationChanged()
+    }
+
+    /// 開き直しても音が戻らない。確定した文を持っておき、自動では再開しない
+    private func giveUp() {
+        SharedLog.add("web", "マイクの音が戻らないため終了")
+        keepsResult = true
+        endNotice = "マイクの音が届かなくなりました。ボタンを押して話し直してください"
+        stopListening()
+        endCapture()
+        webCapture.reset(reason: "stopped")
+    }
 
     // MARK: - 文字起こし
 
@@ -329,7 +471,7 @@ final class DictationSession {
                 $0.raw = raw
                 $0.savedAt = time
             }
-            return finish(.ended(notice: raw.isEmpty ? nil : "まだ入力していない文があります"))
+            return finish(.ended(notice: endNotice ?? (raw.isEmpty ? nil : "まだ入力していない文があります")))
         }
         guard !raw.isEmpty else {
             DictationDraft.remove(draftID)
@@ -356,6 +498,7 @@ final class DictationSession {
         partialText = ""
         baseText = ""
         phase = .idle
+        stopWatching()
         // 認識側が先に終わった場合は、録音がまだ続いている
         if webCapture.isCapturing { webCapture.stop() }
         owner?.dictationFinished(outcome)
