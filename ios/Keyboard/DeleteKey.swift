@@ -1,7 +1,8 @@
 import UIKit
 
-/// 削除キー。押すと 1 文字消し、押し続けると連続で消す。
-/// 左へ滑らせて指を離すと 1 行消す（離す前に指を戻せば、行は消さない）
+/// 削除キー。指を離すと 1 文字消し、押し続けると連続で消す。
+/// 左へ滑らせて指を離すと 1 行消す（離す前に指を戻せば、何も消さない）。
+/// 押した瞬間には消さない（滑らせる操作の前に 1 文字消えないように。#137）
 final class DeleteKey: UIButton {
     var onAction: ((KeyAction) -> Void)?
 
@@ -12,10 +13,13 @@ final class DeleteKey: UIButton {
 
     private var startX: CGFloat = 0
     private var isRepeating = false
+    /// 一度でも行削除の位置まで滑らせたら、指を戻しても 1 文字も消さない
+    private var didArm = false
     private var bubble: UILabel?
     private var isArmed = false {
         didSet {
             guard isArmed != oldValue else { return }
+            if isArmed { didArm = true }
             backgroundColor = isArmed ? .systemRed : KeyboardView.functionKeyColor
             tintColor = isArmed ? .white : .label
             if isArmed { showBubble() } else { hideBubble() }
@@ -29,9 +33,7 @@ final class DeleteKey: UIButton {
         accessibilityLabel = "削除"
         // VoiceOver は滑らせられないので、アクションからも 1 行消せるようにする
         accessibilityCustomActions = [UIAccessibilityCustomAction(name: "1行削除") { [weak self] _ in
-            self?.onAction?(.deleteDown)
-            self?.onAction?(.deleteUp)
-            self?.onAction?(.deleteLine)
+            self?.tap(then: .deleteLine)
             return true
         }]
     }
@@ -42,6 +44,7 @@ final class DeleteKey: UIButton {
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         startX = touch.location(in: self).x
         isArmed = false
+        didArm = false
         isRepeating = true
         onAction?(.deleteDown)
         return true
@@ -58,7 +61,11 @@ final class DeleteKey: UIButton {
         let deletesLine = isArmed
         isArmed = false
         stopRepeating()
-        if deletesLine { onAction?(.deleteLine) }
+        if deletesLine {
+            onAction?(.deleteLine)
+        } else if !didArm {
+            onAction?(.deleteTap)
+        }
     }
 
     override func cancelTracking(with event: UIEvent?) {
@@ -68,9 +75,14 @@ final class DeleteKey: UIButton {
 
     /// VoiceOver のダブルタップは 1 文字消す
     override func accessibilityActivate() -> Bool {
+        tap(then: .deleteTap)
+        return true
+    }
+
+    private func tap(then action: KeyAction) {
         onAction?(.deleteDown)
         onAction?(.deleteUp)
-        return true
+        onAction?(action)
     }
 
     private func stopRepeating() {

@@ -78,6 +78,7 @@ final class KeyboardViewController: UIInputViewController {
     private var repeatTimer: Timer?
     /// 削除キーを押したとき、かなを入力中だったか。そのまま滑らせても、入力済みの行は消さない
     private var deleteBeganComposing = false
+    private var deleteRepeated = false
     private var haptic: UIImpactFeedbackGenerator?
 
     // MARK: - ライフサイクル
@@ -213,6 +214,9 @@ final class KeyboardViewController: UIInputViewController {
             type(text)
         case .deleteDown:
             deleteTouchDown()
+        case .deleteTap:
+            // 長押しで消した後に離したときは、もう消さない
+            if !deleteRepeated { deleteByKey() }
         case .deleteUp, .cursorUp:
             stopRepeating()
         case .deleteLine:
@@ -572,13 +576,20 @@ final class KeyboardViewController: UIInputViewController {
         TypedWords.record(text)
     }
 
-    /// 押した瞬間に 1 文字消し、押し続けると連続で消す
+    /// 削除キーを押した。ここでは消さず、押し続けたら連続で消す
     private func deleteTouchDown() {
         insertPendingRaw()
         deleteBeganComposing = !composer.isEmpty
+        deleteRepeated = false
+        startRepeating {
+            $0.deleteRepeated = true
+            $0.deleteByKey()
+        }
+    }
+
+    private func deleteByKey() {
         deleteOnce()
         forgetLastInserted()
-        startRepeating { $0.deleteOnce() }
     }
 
     private func deleteOnce() {
@@ -594,6 +605,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 画面の折り返しは分からない。アプリによっては前の文の一部しか返らず、そこまでになる
     private func deleteLine() {
         typedWord = ""
+        forgetLastInserted()
         if deleteBeganComposing {
             composer.clear()
             return showComposition()

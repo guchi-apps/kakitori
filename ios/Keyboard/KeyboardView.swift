@@ -11,8 +11,9 @@ enum KeyAction {
     case kana(String)
     /// そのまま入力する文字
     case text(String)
-    /// 削除キーを押した・離した（または滑らせ始めた）。`deleteLine` は左へ滑らせて離した
-    case deleteDown, deleteUp, deleteLine
+    /// 削除キーを押した・離した（または滑らせ始めた）。
+    /// 離した位置で続けて、`deleteTap`（1 文字）か `deleteLine`（左へ滑らせた）を送る
+    case deleteDown, deleteUp, deleteTap, deleteLine
     case space, enter
     /// ◀▶ を押した・離した
     case cursorDown(Int), cursorUp
