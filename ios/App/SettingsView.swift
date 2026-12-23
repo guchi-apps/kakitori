@@ -41,7 +41,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字と単語帳の単語（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。3秒以内に返らないときは、そのまま入力します。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {
