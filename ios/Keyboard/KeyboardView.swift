@@ -2,7 +2,7 @@ import UIKit
 
 /// キーボードの面。最後に使った面を覚えて、次に開いたときに出す
 enum KeyboardFace: String {
-    case voice, kana, alphabet, number
+    case voice, kana, alphabet, number, symbol
 }
 
 /// 声以外の面のキーが押されたときに `KeyboardViewController` へ伝える操作
@@ -11,9 +11,12 @@ enum KeyAction {
     case kana(String)
     /// そのまま入力する文字
     case text(String)
-    case deleteDown, deleteUp
+    /// 削除キーを押した・離した（または滑らせ始めた）。
+    /// 離した位置で続けて、`deleteTap`（1 文字）か `deleteLine`（左へ滑らせた）を送る
+    case deleteDown, deleteUp, deleteTap, deleteLine
     case space, enter
-    case cursor(Int)
+    /// ◀▶ を押した・離した
+    case cursorDown(Int), cursorUp
     /// 小書き・濁点・半濁点の切り替え
     case modify
     case switchFace(KeyboardFace)
@@ -37,7 +40,7 @@ final class KeyboardView: UIView {
     let restoreButton = UIButton(configuration: .gray())
     let globeButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
     let spaceButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
-    let deleteButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
+    let deleteButton = DeleteKey()
     let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     let kanaButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     let alphabetButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
@@ -182,8 +185,6 @@ final class KeyboardView: UIView {
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.accessibilityLabel = "次のキーボード"
         spaceButton.setTitle("空白", for: .normal)
-        deleteButton.setImage(UIImage(systemName: "delete.left"), for: .normal)
-        deleteButton.accessibilityLabel = "削除"
         returnButton.setTitle("改行", for: .normal)
         kanaButton.setTitle("かな", for: .normal)
         alphabetButton.setTitle("ABC", for: .normal)
@@ -241,6 +242,11 @@ final class KeyboardView: UIView {
 
     static func makeKey(color: UIColor) -> UIButton {
         let button = UIButton(type: .system)
+        styleKey(button, color: color)
+        return button
+    }
+
+    static func styleKey(_ button: UIButton, color: UIColor) {
         button.backgroundColor = color
         button.tintColor = .label
         button.setTitleColor(.label, for: .normal)
@@ -250,7 +256,6 @@ final class KeyboardView: UIView {
         button.layer.shadowOpacity = 0.3
         button.layer.shadowOffset = CGSize(width: 0, height: 1)
         button.layer.shadowRadius = 0
-        return button
     }
 
     private static func makeRing(alpha: CGFloat, cornerRadius: CGFloat) -> UIView {

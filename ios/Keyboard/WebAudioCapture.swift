@@ -1,6 +1,7 @@
 // 出典: https://github.com/stephancill/ios-keyboard-dictation (MIT License, Copyright (c) 2026 Stephan Cilliers)
 // Sources/KeyboardDictationDemoKeyboard/WebAudioCapture.swift を取り込んだもの。
 // kakitori で改変: 別の画面のビューへ付け替えられるようにし、背面でも録音が続くよう心拍の打ち切りを延ばした（#112）。
+// 録音を終えずにマイクだけ開き直せるようにし、ミュートの通知を足した（#140）。
 
 import UIKit
 import WebKit
@@ -21,6 +22,10 @@ final class WebAudioCapture: NSObject {
 
     private(set) var isReady = false
     private(set) var isCapturing = false
+    /// iOS がマイクをミュートしている。解除の通知が来ないことがある
+    private(set) var isMuted = false
+    /// マイクを開くたびに進める番号。開き直す前の録音から遅れて届いた通知を捨てるために比べる
+    private var runID = 0
     private let webView: WKWebView
     private var heartbeat: Timer?
     private var hasLoaded = false
@@ -48,6 +53,11 @@ final class WebAudioCapture: NSObject {
         view.sendSubviewToBack(webView)
         guard !hasLoaded else { return }
         hasLoaded = true
+        loadPage()
+    }
+
+    private func loadPage() {
+        isReady = false
         // https base URL gives the page a secure context, which getUserMedia requires.
         webView.loadHTMLString(Self.page, baseURL: URL(string: "https://keyboard-dictation.invalid/"))
     }
@@ -58,8 +68,31 @@ final class WebAudioCapture: NSObject {
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.webView.evaluateJavaScript("captureHeartbeat()") }
         }
-        webView.evaluateJavaScript("startCapture(); 0") { [weak self] _, error in
-            if let error { Task { @MainActor in self?.finish(reason: "start failed: \(error.localizedDescription)") } }
+        openMicrophone()
+    }
+
+    /// 録音を終えずに、マイクだけを開き直す。`onEnded` は呼ばず、開けたら `onStarted` を呼ぶ
+    func reopen() {
+        guard isReady else { return }
+        if isCapturing { openMicrophone() } else { start() }
+    }
+
+    /// 応答しないページを読み込み直す。録音中なら `reason` で終える
+    func reset(reason: String) {
+        loadPage()
+        finish(reason: reason)
+    }
+
+    private func openMicrophone() {
+        runID += 1
+        isMuted = false
+        let run = runID
+        webView.evaluateJavaScript("startCapture(\(run)); 0") { [weak self] _, error in
+            guard let error else { return }
+            Task { @MainActor in
+                guard let self, self.runID == run else { return }
+                self.finish(reason: "start failed: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -79,6 +112,7 @@ final class WebAudioCapture: NSObject {
 
     fileprivate func handle(_ body: Any) {
         guard let message = body as? [String: Any], let type = message["type"] as? String else { return }
+        if let run = message["run"] as? NSNumber, run.intValue != runID { return }
         switch type {
         case "ready":
             isReady = true
@@ -88,6 +122,9 @@ final class WebAudioCapture: NSObject {
         case "audio":
             guard isCapturing, let base64 = message["data"] as? String, let data = Data(base64Encoded: base64) else { return }
             onAudio?(data, (message["rms"] as? NSNumber)?.floatValue ?? 0)
+        case "muted":
+            isMuted = (message["value"] as? NSNumber)?.boolValue ?? false
+            if isCapturing { SharedLog.add("web", isMuted ? "iOS がマイクをミュートした" : "マイクのミュートが解けた") }
         case "interrupted", "failed":
             finish(reason: "\(type): \(message["reason"] as? String ?? "unknown")")
         default:
@@ -109,7 +146,10 @@ final class WebAudioCapture: NSObject {
     window.captureHeartbeat = () => { lastHeartbeat = performance.now(); };
     let stopCapture = () => {};
     window.stopCapture = () => stopCapture();
-    window.startCapture = async () => {
+    window.startCapture = async run => {
+      // 開き直すときは、前の録音を片付けてから始める
+      stopCapture();
+      const post = message => window.webkit.messageHandlers.capture.postMessage({ ...message, run });
       let stopping = false, stream, context, source, processor, sink, watchdog;
       const audioSession = navigator.audioSession;
       const previousType = audioSession?.type ?? 'auto';
@@ -134,9 +174,12 @@ final class WebAudioCapture: NSObject {
         if (stopping) { stream.getTracks().forEach(track => track.stop()); return; }
         const track = stream.getAudioTracks()[0];
         track.onended = () => interrupted('track-ended');
+        track.onmute = () => { if (!stopping) post({ type: 'muted', value: true }); };
+        track.onunmute = () => { if (!stopping) post({ type: 'muted', value: false }); };
         // Defer the AudioContext until capture: creating one can take audio focus.
         context = new AudioContext({ latencyHint: 'interactive' });
         await context.resume();
+        if (stopping) return;
         processor = context.createScriptProcessor(1024, 1, 1);
         sink = context.createGain();
         sink.gain.value = 0;
@@ -165,6 +208,7 @@ final class WebAudioCapture: NSObject {
           if (written > 0) post({ type: 'audio', data: encode(output.subarray(0, written)), rms: Math.sqrt(energy / input.length) });
         };
         post({ type: 'started', sampleRate: context.sampleRate });
+        if (track.muted) post({ type: 'muted', value: true });
       } catch (error) {
         if (stopping) return;
         cleanup();
@@ -188,9 +232,7 @@ extension WebAudioCapture: WKUIDelegate, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        isReady = false
-        finish(reason: "web content process terminated")
-        webView.loadHTMLString(Self.page, baseURL: URL(string: "https://keyboard-dictation.invalid/"))
+        reset(reason: "web content process terminated")
     }
 }
 
