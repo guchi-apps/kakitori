@@ -633,7 +633,10 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showMic("準備中", symbol: nil, style: .busy)
         case .recording:
             let heard = session.heard
-            if heard.isEmpty {
+            if session.isReopening {
+                keyboardView.showBand("マイクを開き直しています…", style: .hint)
+                keyboardView.showMic(hold ? "離すと確定" : "タップで停止", symbol: nil, style: .busy)
+            } else if heard.isEmpty {
                 keyboardView.showBand("どうぞ、話してください", style: .cue)
                 keyboardView.showMic("", symbol: "circle.fill", style: .recording)
                 keyboardView.micButton.accessibilityLabel = "話してOK"
@@ -727,8 +730,15 @@ extension KeyboardViewController: DictationSessionOwner {
     func dictationHeard(rms: Float) {
         keyboardView.setLevel(CGFloat(min(1, rms * 8)))
         // 引き継いだ録音が生きていると分かったら、後で中断しても勝手に再開しない。
-        // 戻った直後は、止まる前に溜まった音声が届くことがあるので数秒待つ
-        if Date().timeIntervalSince(appearedAt) > 3 { wantsResume = false }
+        // 戻った直後は、止まる前に溜まった音声が届くことがあるので数秒待つ。無音は生きている印にしない
+        if rms > 0, Date().timeIntervalSince(appearedAt) > 3 { wantsResume = false }
+    }
+
+    func dictationHostBecameActive() {
+        guard isOnScreen else { return }
+        appearedAt = Date()
+        wantsResume = true
+        resumeIfNeeded()
     }
 
     func dictationFinished(_ outcome: DictationSession.Outcome) {
