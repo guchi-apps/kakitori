@@ -41,7 +41,7 @@ final class FlickButton: UIControl {
     private var start = CGPoint.zero
     private var direction = 0
     private var isActive = false
-    private var guides: [UILabel] = []
+    private var guide: FlickGuideView?
     private static let threshold: CGFloat = 18
 
     init(key: FlickKey) {
@@ -90,7 +90,7 @@ final class FlickButton: UIControl {
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         guard isActive else { return false }
         direction = direction(to: touch.location(in: self))
-        highlightGuides()
+        guide?.select(direction)
         return true
     }
 
@@ -128,31 +128,159 @@ final class FlickButton: UIControl {
 
     private func showGuides() {
         guard let container = superview?.superview?.superview else { return }
-        let base = convert(bounds, to: container)
-        let offsets: [(CGFloat, CGFloat)] = [(0, 0), (-1, 0), (0, -1), (1, 0), (0, 1)]
-        guides = zip(key.characters, offsets).map { character, offset in
-            let guide = UILabel(frame: base.offsetBy(dx: offset.0 * base.width, dy: offset.1 * base.height))
-            guide.text = character
-            guide.font = .systemFont(ofSize: 22)
-            guide.textAlignment = .center
-            guide.layer.cornerRadius = 6
-            guide.clipsToBounds = true
-            container.addSubview(guide)
-            return guide
-        }
-        highlightGuides()
-    }
-
-    private func highlightGuides() {
-        for (index, guide) in guides.enumerated() {
-            guide.backgroundColor = index == direction ? .systemBlue : KeyboardView.keyColor
-            guide.textColor = index == direction ? .white : .label
-        }
+        let view = FlickGuideView(characters: key.characters, keyFrame: convert(bounds, to: container))
+        container.addSubview(view)
+        view.select(direction)
+        guide = view
     }
 
     private func hideGuides() {
-        guides.forEach { $0.removeFromSuperview() }
-        guides = []
+        guide?.removeFromSuperview()
+        guide = nil
+    }
+}
+
+/// 指を置いている間の候補。キーの上に重ねる、輪郭の付いたひとつながりの十字で、選んでいる方向は中央へとがる五角形で示す
+private final class FlickGuideView: UIView {
+    private static let fillColor = UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : .white
+    }
+    private static let lineColor = UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.45) : UIColor(white: 0, alpha: 0.18)
+    }
+
+    private let characters: [String]
+    private let keySize: CGSize
+    private let cross = CAShapeLayer()
+    private let highlight = CAShapeLayer()
+    private var labels: [UILabel] = []
+    private var direction = 0
+
+    /// 十字の中心から端まで
+    private var reach: CGSize { CGSize(width: keySize.width * 1.3, height: keySize.height * 1.46) }
+    /// 縦の腕の幅の半分と、横の腕の高さの半分
+    private var arm: CGSize { CGSize(width: keySize.width * 0.41, height: keySize.height / 2) }
+    private var middle: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
+
+    init(characters: [String], keyFrame: CGRect) {
+        self.characters = characters
+        keySize = keyFrame.size
+        super.init(frame: .zero)
+        frame = CGRect(x: keyFrame.midX - reach.width, y: keyFrame.midY - reach.height,
+                       width: reach.width * 2, height: reach.height * 2)
+        isUserInteractionEnabled = false
+        cross.lineWidth = 1
+        cross.shadowColor = UIColor.black.cgColor
+        cross.shadowOffset = CGSize(width: 0, height: 4)
+        cross.shadowRadius = 6
+        layer.addSublayer(cross)
+        layer.addSublayer(highlight)
+        let dx = keySize.width * 0.87
+        let dy = keySize.height * 0.93
+        let offsets = [CGPoint.zero, CGPoint(x: -dx, y: 0), CGPoint(x: 0, y: -dy),
+                       CGPoint(x: dx, y: 0), CGPoint(x: 0, y: dy)]
+        labels = zip(characters, offsets).map { character, offset in
+            let label = UILabel(frame: CGRect(origin: .zero, size: keySize))
+            label.center = CGPoint(x: middle.x + offset.x, y: middle.y + offset.y)
+            label.text = character
+            label.font = .systemFont(ofSize: 22, weight: .medium)
+            label.textAlignment = .center
+            addSubview(label)
+            return label
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    /// 0: 中央、1: 左、2: 上、3: 右、4: 下。文字の無い方向は、入る文字と同じ中央を示す
+    func select(_ direction: Int) {
+        self.direction = characters.indices.contains(direction) ? direction : 0
+        update()
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        update()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        update()
+    }
+
+    private func update() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let outline = crossPath()
+        cross.path = outline
+        cross.shadowPath = outline
+        cross.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.6 : 0.22
+        cross.fillColor = Self.fillColor.resolvedColor(with: traitCollection).cgColor
+        cross.strokeColor = Self.lineColor.resolvedColor(with: traitCollection).cgColor
+        highlight.path = highlightPath()
+        highlight.fillColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
+        CATransaction.commit()
+        for (index, label) in labels.enumerated() {
+            label.textColor = index == direction ? .white : .label
+        }
+    }
+
+    private func crossPath() -> CGPath {
+        let (x, y) = (middle.x, middle.y)
+        let (a, b, w, h) = (arm.width, arm.height, reach.width, reach.height)
+        var corners: [(CGFloat, CGFloat, CGFloat)] = [
+            (x - a, y - h, 16), (x + a, y - h, 16), (x + a, y - b, 10), (x + w, y - b, 16), (x + w, y + b, 16),
+        ]
+        // 下の文字が無いキー（「()[]」など）は、下の腕を出さない
+        if characters.count > 4 {
+            corners += [(x + a, y + b, 10), (x + a, y + h, 16), (x - a, y + h, 16), (x - a, y + b, 10)]
+        }
+        corners += [(x - w, y + b, 16), (x - w, y - b, 16), (x - a, y - b, 10)]
+        return Self.roundedPolygon(corners)
+    }
+
+    private func highlightPath() -> CGPath {
+        if direction == 0 {
+            let size = CGSize(width: keySize.width - 19, height: keySize.height - 6)
+            let rect = CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2,
+                              width: size.width, height: size.height)
+            return UIBezierPath(roundedRect: rect, cornerRadius: 12).cgPath
+        }
+        let vertical = direction == 2 || direction == 4
+        let sign: CGFloat = direction == 1 || direction == 2 ? -1 : 1
+        let half = (vertical ? arm.width : arm.height) - 4
+        let near = vertical ? arm.height - 6 : arm.width - 4
+        let far = (vertical ? reach.height : reach.width) - 4
+        let tip: CGFloat = 9
+        // along は中央から選んだ方向へ、across はそれと直角の向き
+        func corner(_ along: CGFloat, _ across: CGFloat, _ radius: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+            vertical ? (middle.x + across, middle.y + sign * along, radius)
+                : (middle.x + sign * along, middle.y + across, radius)
+        }
+        return Self.roundedPolygon([
+            corner(near, 0, 3), corner(near + tip, half, 5), corner(far, half, 12),
+            corner(far, -half, 12), corner(near + tip, -half, 5),
+        ])
+    }
+
+    /// 角を丸めた多角形。`corners` は頂点の x・y と丸みを順に並べる
+    private static func roundedPolygon(_ corners: [(CGFloat, CGFloat, CGFloat)]) -> CGPath {
+        let path = CGMutablePath()
+        for (index, corner) in corners.enumerated() {
+            let point = CGPoint(x: corner.0, y: corner.1)
+            // 頂点から隣の頂点の方へ、丸みのぶん（辺の半分まで）離れた点
+            func toward(_ other: (CGFloat, CGFloat, CGFloat)) -> CGPoint {
+                let length = hypot(other.0 - point.x, other.1 - point.y)
+                let ratio = length > 0 ? min(corner.2, length / 2) / length : 0
+                return CGPoint(x: point.x + (other.0 - point.x) * ratio, y: point.y + (other.1 - point.y) * ratio)
+            }
+            let start = toward(corners[(index + corners.count - 1) % corners.count])
+            if index == 0 { path.move(to: start) } else { path.addLine(to: start) }
+            path.addQuadCurve(to: toward(corners[(index + 1) % corners.count]), control: point)
+        }
+        path.closeSubpath()
+        return path
     }
 }
 
