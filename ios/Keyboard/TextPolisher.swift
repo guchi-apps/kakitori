@@ -23,13 +23,27 @@ enum TextPolisher {
         }
     }
 
-    /// 通信全体の上限（秒）。超えたら認識結果をそのまま入力する
-    private static let timeout: TimeInterval = 3
+    /// 通信全体の上限（秒）。超えたら認識結果をそのまま入力する。
+    /// 3 +（文字数 - 200）÷ 100 を 3〜15 秒に収める。値は仮で、調整はここだけで行う（#129）
+    private enum TimeLimit {
+        static let minimum: TimeInterval = 3
+        static let maximum: TimeInterval = 15
+        /// この文字数までは最短の上限
+        static let baseCharacters = 200
+        /// これだけ文字が増えるごとに、上限を1秒延ばす
+        static let charactersPerSecond = 100.0
+
+        static func seconds(forCharacters count: Int) -> TimeInterval {
+            let extra = Double(count - baseCharacters) / charactersPerSecond
+            return min(max(minimum + extra, minimum), maximum)
+        }
+    }
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
+        // 接続を使い回すためセッションは1つ。文ごとの上限は send(_:limit:) で切る
+        configuration.timeoutIntervalForRequest = TimeLimit.maximum
+        configuration.timeoutIntervalForResource = TimeLimit.maximum
         return URLSession(configuration: configuration)
     }()
 
@@ -47,6 +61,8 @@ enum TextPolisher {
     static func polish(_ transcript: String, words: [DictionaryWord], apiKey: String) async throws -> String {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
+        let limit = TimeLimit.seconds(forCharacters: transcript.count)
+        request.timeoutInterval = limit
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -63,7 +79,7 @@ enum TextPolisher {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await send(request, limit: limit)
         } catch let error as URLError {
             throw error.code == .timedOut ? Failure.timeout : Failure.network(error.code.rawValue)
         }
@@ -79,6 +95,20 @@ enum TextPolisher {
             .compactMap(\.text)
             .joined()
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 送り始めてから limit 秒で打ち切る。`timeoutInterval` は無通信の時間しか見ないので、全体の時間は別に測る
+    private static func send(_ request: URLRequest, limit: TimeInterval) async throws -> (Data, URLResponse) {
+        try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+            group.addTask { try await session.data(for: request) }
+            group.addTask {
+                try await Task.sleep(for: .seconds(limit))
+                throw Failure.timeout
+            }
+            // 先に終わったほうを返し、残り（通信か時間待ち）は取り消す
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
     }
 
     /// 単語帳の一覧。単語が無ければ何も足さず、評価した指示のまま送る
