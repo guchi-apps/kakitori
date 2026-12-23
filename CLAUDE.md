@@ -36,7 +36,8 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、結果の整形と入力、面の切り替えと手入力の反映
-  - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字）
+  - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリックと記号の一覧）・`AlphabetKeyboardView.swift`（英字）
+  - `DeleteKey.swift` — 全部の面の削除キー。左へ滑らせて離すと改行の手前まで消す（カーソルの前の文はアプリが返した範囲まで。#137）
   - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**

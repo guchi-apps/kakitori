@@ -28,6 +28,7 @@ final class KeyboardViewController: UIInputViewController {
     private let keyboardView = KeyboardView()
     private let kanaPad = FlickPadView(kind: .kana)
     private let numberPad = FlickPadView(kind: .number)
+    private let symbolPad = FlickPadView(kind: .symbol)
     private let alphabetView = AlphabetKeyboardView()
     private let composer = KanaComposer()
     private var composingDocument: UUID?
@@ -73,7 +74,10 @@ final class KeyboardViewController: UIInputViewController {
     /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
     private var typedWord = ""
     private var typedDocument: UUID?
-    private var deleteTimer: Timer?
+    /// 削除と ◀▶ の長押しの繰り返し
+    private var repeatTimer: Timer?
+    /// 削除キーを押したとき、かなを入力中だったか。そのまま滑らせても、入力済みの行は消さない
+    private var deleteBeganComposing = false
     private var haptic: UIImpactFeedbackGenerator?
 
     // MARK: - ライフサイクル
@@ -120,7 +124,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        stopDeleting()
+        stopRepeating()
         finishComposition()
         countTypedWord()
         isOnScreen = false
@@ -136,7 +140,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton] {
             button.isHidden = !needsInputModeSwitchKey
         }
     }
@@ -176,13 +180,14 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.isHidden = face != .voice
         kanaPad.isHidden = face != .kana
         numberPad.isHidden = face != .number
+        symbolPad.isHidden = face != .symbol
         alphabetView.isHidden = face != .alphabet
     }
 
     private func switchFace(_ face: KeyboardFace) {
         // 録音・整形の途中は、状態が見える声の面から動かさない
         guard phase == .idle else { return }
-        stopDeleting()
+        stopRepeating()
         finishComposition()
         // 数字の面は英字の続きを打つことがあるので、区切りにしない
         if face == .voice || face == .kana { countTypedWord() }
@@ -190,7 +195,7 @@ final class KeyboardViewController: UIInputViewController {
         // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
         if face == .voice { composer.releaseConverter() }
         showFace(face)
-        if face != .number { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+        if face != .number, face != .symbol { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
     }
 
     private func perform(_ action: KeyAction) {
@@ -208,8 +213,10 @@ final class KeyboardViewController: UIInputViewController {
             type(text)
         case .deleteDown:
             deleteTouchDown()
-        case .deleteUp:
-            stopDeleting()
+        case .deleteUp, .cursorUp:
+            stopRepeating()
+        case .deleteLine:
+            deleteLine()
         case .space:
             if composer.isEmpty {
                 type(" ")
@@ -219,12 +226,9 @@ final class KeyboardViewController: UIInputViewController {
             }
         case .enter:
             if composer.isEmpty { type("\n") } else { confirmComposition() }
-        case .cursor(let offset):
-            // 入力中は読みの中を動かさない
-            if composer.isEmpty {
-                typedWord = ""
-                textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
-            }
+        case .cursorDown(let offset):
+            moveCursor(offset)
+            startRepeating { $0.moveCursor(offset) }
         case .modify:
             guard let last = composer.reading.last else { return type("^_^") }
             guard composer.selected == nil, let next = KanaModifier.next(of: last) else { return }
@@ -569,18 +573,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// 押した瞬間に 1 文字消し、押し続けると連続で消す
-    @objc private func deleteTouchDown() {
-        stopDeleting()
+    private func deleteTouchDown() {
         insertPendingRaw()
+        deleteBeganComposing = !composer.isEmpty
         deleteOnce()
         forgetLastInserted()
-        deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.deleteOnce() }
-                }
-            }
-        }
+        startRepeating { $0.deleteOnce() }
     }
 
     private func deleteOnce() {
@@ -592,9 +590,44 @@ final class KeyboardViewController: UIInputViewController {
         showComposition()
     }
 
-    @objc private func stopDeleting() {
-        deleteTimer?.invalidate()
-        deleteTimer = nil
+    /// カーソルの前を、改行の手前まで消す。行の先頭にいるときは改行を 1 つ消す。
+    /// 画面の折り返しは分からない。アプリによっては前の文の一部しか返らず、そこまでになる
+    private func deleteLine() {
+        typedWord = ""
+        if deleteBeganComposing {
+            composer.clear()
+            return showComposition()
+        }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let line = before.reversed().prefix { !$0.isNewline }.count
+        for _ in 0..<max(1, line) { textDocumentProxy.deleteBackward() }
+    }
+
+    /// 入力中は読みの中を動かさない
+    private func moveCursor(_ offset: Int) {
+        guard composer.isEmpty else { return }
+        typedWord = ""
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+
+    /// 0.4 秒押し続けたら、0.1 秒ごとに繰り返す
+    private func startRepeating(_ step: @escaping @MainActor (KeyboardViewController) -> Void) {
+        stopRepeating()
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        step(self)
+                    }
+                }
+            }
+        }
+    }
+
+    private func stopRepeating() {
+        repeatTimer?.invalidate()
+        repeatTimer = nil
     }
 
     private func forgetLastInserted() {
@@ -670,7 +703,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let root = inputView else { return }
         root.allowsSelfSizing = true
 
-        for view in [keyboardView, kanaPad, numberPad, alphabetView] {
+        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
             NSLayoutConstraint.activate([
@@ -693,11 +726,12 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }
+        symbolPad.onAction = { [weak self] in self?.perform($0) }
         alphabetView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
         keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
@@ -706,9 +740,7 @@ final class KeyboardViewController: UIInputViewController {
                                               for: .touchUpInside)
         keyboardView.spaceButton.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
         keyboardView.returnButton.addTarget(self, action: #selector(returnTapped), for: .touchUpInside)
-        keyboardView.deleteButton.addTarget(self, action: #selector(deleteTouchDown), for: .touchDown)
-        keyboardView.deleteButton.addTarget(self, action: #selector(stopDeleting),
-                                            for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        keyboardView.deleteButton.onAction = { [weak self] in self?.perform($0) }
     }
 }
 

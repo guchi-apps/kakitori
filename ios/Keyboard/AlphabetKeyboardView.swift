@@ -30,12 +30,8 @@ final class AlphabetKeyboardView: UIView {
 
         shiftButton.addAction(UIAction { [weak self] _ in self?.shiftTapped() }, for: .touchUpInside)
         shiftButton.accessibilityLabel = "シフト"
-        let delete = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
-        delete.setImage(UIImage(systemName: "delete.left"), for: .normal)
-        delete.accessibilityLabel = "削除"
-        delete.addAction(UIAction { [weak self] _ in self?.onAction?(.deleteDown) }, for: .touchDown)
-        delete.addAction(UIAction { [weak self] _ in self?.onAction?(.deleteUp) },
-                         for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        let delete = DeleteKey()
+        delete.onAction = { [weak self] in self?.onAction?($0) }
         let letters = "zxcvbnm".map(letterKey)
         let bottomLetters = row([shiftButton] + letters + [delete])
         bottomLetters.distribution = .fill
