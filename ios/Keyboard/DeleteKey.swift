@@ -20,8 +20,8 @@ final class DeleteKey: UIButton {
         didSet {
             guard isArmed != oldValue else { return }
             if isArmed { didArm = true }
-            backgroundColor = isArmed ? .systemRed : KeyboardView.functionKeyColor
-            tintColor = isArmed ? .white : .label
+            backgroundColor = isArmed ? .label : KeyboardView.functionKeyColor
+            tintColor = isArmed ? .systemBackground : .label
             if isArmed { showBubble() } else { hideBubble() }
         }
     }
@@ -98,9 +98,9 @@ final class DeleteKey: UIButton {
         let label = UILabel()
         label.text = "← 離すと1行削除"
         label.font = .systemFont(ofSize: 14)
-        label.textColor = .white
+        label.textColor = .systemBackground
         label.textAlignment = .center
-        label.backgroundColor = .systemRed
+        label.backgroundColor = .label
         label.layer.cornerRadius = 8
         label.clipsToBounds = true
         let key = convert(bounds, to: face)
