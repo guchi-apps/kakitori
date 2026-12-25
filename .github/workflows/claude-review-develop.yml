@@ -24,7 +24,7 @@ on:
 
 jobs:
   review:
-    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-review-develop.yml@workflows/v60
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-review-develop.yml@workflows/v61
     with:
       risk-paths: |
         \.entitlements$ :: 署名の権限（App Group など）の変更 (**/*.entitlements)
@@ -37,7 +37,7 @@ jobs:
       # npm の依存を持たない
       dependency-check: none
       lock-files: ""
-      prompts-ref: workflows/v60
+      prompts-ref: workflows/v61
       review-file-threshold: "5"
       review-line-threshold: "200"
     secrets: inherit
