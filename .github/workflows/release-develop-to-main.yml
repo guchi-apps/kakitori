@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   release:
-    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v60
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-release-develop-to-main.yml@workflows/v61
     with:
       version-file: version.json
       # 版の起点は main の version.json。無い・x.y.z でないと共有ワークフローは不正な版（`..1` など）を
