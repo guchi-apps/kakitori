@@ -88,6 +88,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroupID: group.$(BUNDLE_PREFIX)
+        # WebKit は、これに audio が無いと、画面が外れた WKWebView のマイクをミュートする（#153）
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: キーボードでの音声入力のためにマイクを使います
         NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います
         NSExtension:
