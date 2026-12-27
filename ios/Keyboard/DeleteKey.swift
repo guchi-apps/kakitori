@@ -5,6 +5,8 @@ import UIKit
 /// 押した瞬間には消さない（滑らせる操作の前に 1 文字消えないように。#137）
 final class DeleteKey: UIButton {
     var onAction: ((KeyAction) -> Void)?
+    /// クリック音と振動を返すか。声の面では返さない
+    var givesFeedback = true
 
     /// 左へこれだけ滑らせたら、離したときに 1 行消す
     private static let swipeDistance: CGFloat = 40
@@ -46,6 +48,7 @@ final class DeleteKey: UIButton {
         isArmed = false
         didArm = false
         isRepeating = true
+        if givesFeedback { KeyFeedback.press(self) }
         onAction?(.deleteDown)
         return true
     }
