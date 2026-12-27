@@ -29,7 +29,8 @@ final class KeyboardViewController: UIInputViewController {
     private let kanaPad = FlickPadView(kind: .kana)
     private let numberPad = FlickPadView(kind: .number)
     private let symbolPad = FlickPadView(kind: .symbol)
-    private let alphabetView = AlphabetKeyboardView()
+    private let alphabetView = AlphabetKeyboardView(kind: .letters)
+    private let alphabetNumberView = AlphabetKeyboardView(kind: .number)
     private let composer = KanaComposer()
     private var composingDocument: UUID?
     /// 入力を始めた時点のカーソルより後ろの文。下線付きの文字はカーソルより前にあるので、入力中は変わらない
@@ -82,6 +83,10 @@ final class KeyboardViewController: UIInputViewController {
     private var haptic: UIImpactFeedbackGenerator?
 
     // MARK: - ライフサイクル
+
+    override func loadView() {
+        inputView = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -142,7 +147,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetNumberView.globeButton] {
             button.isHidden = !needsInputModeSwitchKey
         }
     }
@@ -184,6 +190,8 @@ final class KeyboardViewController: UIInputViewController {
         numberPad.isHidden = face != .number
         symbolPad.isHidden = face != .symbol
         alphabetView.isHidden = face != .alphabet
+        if face == .alphabetNumber, alphabetNumberView.isHidden { alphabetNumberView.showFirstPage() }
+        alphabetNumberView.isHidden = face != .alphabetNumber
     }
 
     private func switchFace(_ face: KeyboardFace) {
@@ -197,7 +205,7 @@ final class KeyboardViewController: UIInputViewController {
         // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
         if face == .voice { composer.releaseConverter() }
         showFace(face)
-        if face != .number, face != .symbol { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+        if ![.number, .symbol, .alphabetNumber].contains(face) { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
     }
 
     private func perform(_ action: KeyAction) {
@@ -719,7 +727,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let root = inputView else { return }
         root.allowsSelfSizing = true
 
-        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView] {
+        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView, alphabetNumberView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
             NSLayoutConstraint.activate([
@@ -742,13 +750,15 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetNumberView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }
         symbolPad.onAction = { [weak self] in self?.perform($0) }
         alphabetView.onAction = { [weak self] in self?.perform($0) }
+        alphabetNumberView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
         keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
                                           for: .touchUpInside)

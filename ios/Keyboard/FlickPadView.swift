@@ -41,7 +41,7 @@ final class FlickButton: UIControl {
     private var start = CGPoint.zero
     private var direction = 0
     private var isActive = false
-    private var guide: FlickGuideView?
+    private var bubble: FlickBubbleView?
     private static let threshold: CGFloat = 18
 
     init(key: FlickKey) {
@@ -83,14 +83,18 @@ final class FlickButton: UIControl {
         isActive = true
         start = touch.location(in: self)
         direction = 0
-        showGuides()
+        KeyFeedback.press(self)
+        showDirection()
         return true
     }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         guard isActive else { return false }
-        direction = direction(to: touch.location(in: self))
-        guide?.select(direction)
+        let next = direction(to: touch.location(in: self))
+        if next != direction {
+            direction = next
+            showDirection()
+        }
         return true
     }
 
@@ -101,7 +105,7 @@ final class FlickButton: UIControl {
 
     override func cancelTracking(with event: UIEvent?) {
         isActive = false
-        hideGuides()
+        restoreKey()
     }
 
     /// VoiceOver のダブルタップは中央の文字を入れる
@@ -114,7 +118,7 @@ final class FlickButton: UIControl {
     func commit() {
         guard isActive else { return }
         isActive = false
-        hideGuides()
+        restoreKey()
         onCommit?(key.characters.indices.contains(direction) ? direction : 0)
     }
 
@@ -126,142 +130,104 @@ final class FlickButton: UIControl {
         return dy < 0 ? 2 : 4
     }
 
-    private func showGuides() {
-        guard let container = superview?.superview?.superview else { return }
-        let view = FlickGuideView(characters: key.characters, keyFrame: convert(bounds, to: container))
+    /// 触れただけ（と文字の無い向き）はキーの色を変える。フリックしたら向きの 1 文字を出して、キーは空白にする
+    private func showDirection() {
+        bubble?.removeFromSuperview()
+        bubble = nil
+        guard direction > 0, key.characters.indices.contains(direction) else {
+            backgroundColor = .systemBlue
+            label.textColor = .white
+            label.isHidden = false
+            return
+        }
+        backgroundColor = KeyboardView.functionKeyColor
+        label.isHidden = true
+        var container: UIView = self
+        while let parent = container.superview, !(container is FlickPadView) { container = parent }
+        let view = FlickBubbleView(character: key.characters[direction], direction: direction,
+                                   key: convert(bounds, to: container), within: container.bounds)
         container.addSubview(view)
-        view.select(direction)
-        guide = view
+        bubble = view
     }
 
-    private func hideGuides() {
-        guide?.removeFromSuperview()
-        guide = nil
+    private func restoreKey() {
+        bubble?.removeFromSuperview()
+        bubble = nil
+        backgroundColor = KeyboardView.keyColor
+        label.textColor = .label
+        label.isHidden = false
     }
 }
 
-/// 指を置いている間の候補。キーの上に重ねる、輪郭の付いたひとつながりの十字で、選んでいる方向は中央へとがる五角形で示す
-private final class FlickGuideView: UIView {
+/// フリックした向きの 1 文字を、キーからその向きへ出す。キーの側の辺がとがった五角形
+private final class FlickBubbleView: UIView {
     private static let fillColor = UIColor {
-        $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : .white
-    }
-    private static let lineColor = UIColor {
-        $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.45) : UIColor(white: 0, alpha: 0.18)
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0.54, alpha: 1) : .white
     }
 
-    private let characters: [String]
-    private let keySize: CGSize
-    private let cross = CAShapeLayer()
-    private let highlight = CAShapeLayer()
-    private var labels: [UILabel] = []
-    private var direction = 0
+    private let shape = CAShapeLayer()
+    private let label = UILabel()
 
-    /// 十字の中心から端まで
-    private var reach: CGSize { CGSize(width: keySize.width * 1.3, height: keySize.height * 1.46) }
-    /// 縦の腕の幅の半分と、横の腕の高さの半分
-    private var arm: CGSize { CGSize(width: keySize.width * 0.41, height: keySize.height / 2) }
-    private var middle: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
-
-    init(characters: [String], keyFrame: CGRect) {
-        self.characters = characters
-        keySize = keyFrame.size
-        super.init(frame: .zero)
-        frame = CGRect(x: keyFrame.midX - reach.width, y: keyFrame.midY - reach.height,
-                       width: reach.width * 2, height: reach.height * 2)
-        isUserInteractionEnabled = false
-        cross.lineWidth = 1
-        cross.shadowColor = UIColor.black.cgColor
-        cross.shadowOffset = CGSize(width: 0, height: 4)
-        cross.shadowRadius = 6
-        layer.addSublayer(cross)
-        layer.addSublayer(highlight)
-        let dx = keySize.width * 0.87
-        let dy = keySize.height * 0.93
-        let offsets = [CGPoint.zero, CGPoint(x: -dx, y: 0), CGPoint(x: 0, y: -dy),
-                       CGPoint(x: dx, y: 0), CGPoint(x: 0, y: dy)]
-        labels = zip(characters, offsets).map { character, offset in
-            let label = UILabel(frame: CGRect(origin: .zero, size: keySize))
-            label.center = CGPoint(x: middle.x + offset.x, y: middle.y + offset.y)
-            label.text = character
-            label.font = .systemFont(ofSize: 22, weight: .medium)
-            label.textAlignment = .center
-            addSubview(label)
-            return label
+    /// `key` と `bounds` は同じ座標系。`direction` は 1: 左、2: 上、3: 右、4: 下。`bounds` からはみ出すぶんは内側へ寄せる
+    init(character: String, direction: Int, key: CGRect, within bounds: CGRect) {
+        let vertical = direction == 2 || direction == 4
+        let size = vertical ? CGSize(width: key.width * 1.25, height: key.height * 1.3)
+            : CGSize(width: key.width * 1.15, height: key.height + 8)
+        var origin = switch direction {
+        case 1: CGPoint(x: key.minX - size.width + 8, y: key.minY - 4)
+        case 2: CGPoint(x: key.midX - size.width / 2, y: key.minY - size.height + 6)
+        case 3: CGPoint(x: key.maxX - 8, y: key.minY - 4)
+        default: CGPoint(x: key.midX - size.width / 2, y: key.maxY - 6)
         }
+        origin.x = max(bounds.minX + 2, min(origin.x, bounds.maxX - size.width - 2))
+        origin.y = max(bounds.minY + 2, min(origin.y, bounds.maxY - size.height - 2))
+        super.init(frame: CGRect(origin: origin, size: size))
+        isUserInteractionEnabled = false
+
+        let (w, h) = (size.width, size.height)
+        let tip = vertical ? h * 0.24 : w * 0.2
+        // とがりを下にした形を作り、向きに合わせて写す
+        let (length, breadth) = vertical ? (h, w) : (w, h)
+        let corners: [(across: CGFloat, along: CGFloat, radius: CGFloat)] = [
+            (0, 0, 10), (breadth, 0, 10), (breadth, length - tip, 6), (breadth / 2, length, 4),
+            (0, length - tip, 6),
+        ]
+        shape.path = Self.roundedPolygon(corners.map { corner -> (CGFloat, CGFloat, CGFloat) in
+            switch direction {
+            case 1: (corner.along, corner.across, corner.radius)
+            case 2: (corner.across, corner.along, corner.radius)
+            case 3: (length - corner.along, corner.across, corner.radius)
+            default: (corner.across, length - corner.along, corner.radius)
+            }
+        })
+        shape.shadowPath = shape.path
+        shape.shadowColor = UIColor.black.cgColor
+        shape.shadowOpacity = 0.35
+        shape.shadowOffset = CGSize(width: 0, height: 3)
+        shape.shadowRadius = 6
+        layer.addSublayer(shape)
+
+        var body = CGRect(origin: .zero, size: size)
+        switch direction {
+        case 1: body.size.width -= tip
+        case 2: body.size.height -= tip
+        case 3: (body.origin.x, body.size.width) = (tip, w - tip)
+        default: (body.origin.y, body.size.height) = (tip, h - tip)
+        }
+        label.frame = body
+        label.text = character
+        label.font = .systemFont(ofSize: 30)
+        label.textColor = .label
+        label.textAlignment = .center
+        addSubview(label)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
 
-    /// 0: 中央、1: 左、2: 上、3: 右、4: 下。文字の無い方向は、入る文字と同じ中央を示す
-    func select(_ direction: Int) {
-        self.direction = characters.indices.contains(direction) ? direction : 0
-        update()
-    }
-
     override func didMoveToSuperview() {
         super.didMoveToSuperview()
-        update()
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        update()
-    }
-
-    private func update() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let outline = crossPath()
-        cross.path = outline
-        cross.shadowPath = outline
-        cross.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.6 : 0.22
-        cross.fillColor = Self.fillColor.resolvedColor(with: traitCollection).cgColor
-        cross.strokeColor = Self.lineColor.resolvedColor(with: traitCollection).cgColor
-        highlight.path = highlightPath()
-        highlight.fillColor = UIColor.systemBlue.resolvedColor(with: traitCollection).cgColor
-        CATransaction.commit()
-        for (index, label) in labels.enumerated() {
-            label.textColor = index == direction ? .white : .label
-        }
-    }
-
-    private func crossPath() -> CGPath {
-        let (x, y) = (middle.x, middle.y)
-        let (a, b, w, h) = (arm.width, arm.height, reach.width, reach.height)
-        var corners: [(CGFloat, CGFloat, CGFloat)] = [
-            (x - a, y - h, 16), (x + a, y - h, 16), (x + a, y - b, 10), (x + w, y - b, 16), (x + w, y + b, 16),
-        ]
-        // 下の文字が無いキー（「()[]」など）は、下の腕を出さない
-        if characters.count > 4 {
-            corners += [(x + a, y + b, 10), (x + a, y + h, 16), (x - a, y + h, 16), (x - a, y + b, 10)]
-        }
-        corners += [(x - w, y + b, 16), (x - w, y - b, 16), (x - a, y - b, 10)]
-        return Self.roundedPolygon(corners)
-    }
-
-    private func highlightPath() -> CGPath {
-        if direction == 0 {
-            let size = CGSize(width: keySize.width - 19, height: keySize.height - 6)
-            let rect = CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2,
-                              width: size.width, height: size.height)
-            return UIBezierPath(roundedRect: rect, cornerRadius: 12).cgPath
-        }
-        let vertical = direction == 2 || direction == 4
-        let sign: CGFloat = direction == 1 || direction == 2 ? -1 : 1
-        let half = (vertical ? arm.width : arm.height) - 4
-        let near = vertical ? arm.height - 6 : arm.width - 4
-        let far = (vertical ? reach.height : reach.width) - 4
-        let tip: CGFloat = 9
-        // along は中央から選んだ方向へ、across はそれと直角の向き
-        func corner(_ along: CGFloat, _ across: CGFloat, _ radius: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
-            vertical ? (middle.x + across, middle.y + sign * along, radius)
-                : (middle.x + sign * along, middle.y + across, radius)
-        }
-        return Self.roundedPolygon([
-            corner(near, 0, 3), corner(near + tip, half, 5), corner(far, half, 12),
-            corner(far, -half, 12), corner(near + tip, -half, 5),
-        ])
+        shape.fillColor = Self.fillColor.resolvedColor(with: traitCollection).cgColor
     }
 
     /// 角を丸めた多角形。`corners` は頂点の x・y と丸みを順に並べる
@@ -665,6 +631,7 @@ final class FlickPadView: UIView {
             candidateBar.trailingAnchor.constraint(equalTo: openButton.leadingAnchor),
         ])
         if kind == .symbol { buildSymbolList(in: symbolArea, stack: stack, sideColumns: (leftColumn, rightColumn)) }
+        KeyFeedback.attach(in: self)
         showCandidates([], selected: nil, composing: false)
     }
 
@@ -672,7 +639,10 @@ final class FlickPadView: UIView {
     private func buildSymbolList(in area: UIView, stack: UIView, sideColumns: (left: UIView, right: UIView)) {
         let list = CandidateBar(grid: true)
         list.columns = 5
-        list.onSelect = { [weak self] in self?.send(.text(FlickKey.symbols[$0])) }
+        list.onSelect = { [weak self, weak list] in
+            if let list { KeyFeedback.press(list) }
+            self?.send(.text(FlickKey.symbols[$0]))
+        }
         list.translatesAutoresizingMaskIntoConstraints = false
         addSubview(list)
         NSLayoutConstraint.activate([

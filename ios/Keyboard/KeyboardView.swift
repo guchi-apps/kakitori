@@ -3,6 +3,8 @@ import UIKit
 /// キーボードの面。最後に使った面を覚えて、次に開いたときに出す
 enum KeyboardFace: String {
     case voice, kana, alphabet, number, symbol
+    /// 英字配列の数字・記号
+    case alphabetNumber
 }
 
 /// 声以外の面のキーが押されたときに `KeyboardViewController` へ伝える操作
@@ -124,6 +126,7 @@ final class KeyboardView: UIView {
     // MARK: - 組み立て
 
     private func build() {
+        deleteButton.givesFeedback = false
         // 帯: 長い文は上の行を切り落として、末尾（いま話しているところ）を見せる
         let textArea = UIView()
         textArea.clipsToBounds = true
