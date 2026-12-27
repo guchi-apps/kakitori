@@ -259,10 +259,10 @@ final class KeyboardViewController: UIInputViewController {
             if !deleteRepeated { deleteByKey() }
         case .deleteUp, .cursorUp:
             stopRepeating()
-        case .deleteLine:
-            deleteLine()
         case .deleteAll:
             deleteAll()
+        case .deleteLine:
+            deleteLine()
         case .space:
             if composer.isEmpty {
                 type(" ")
