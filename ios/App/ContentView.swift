@@ -21,10 +21,18 @@ struct ContentView: View {
             }
         }
         .tint(Theme.tint)
+        // 小窓（PiP）は画面に載っているビューからしか始められないので、どの画面でも見えない大きさで置いておく
+        .overlay(alignment: .topLeading) {
+            PiPSourceView().frame(width: 32, height: 18).opacity(0.02).allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .environment(state)
         // キーボードは別のプロセスで履歴と集計を書く。前面に戻るたびに読み直す
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { Task { await state.reload() } }
+            if phase == .active {
+                AppRecorder.shared.resumeStandbyIfWanted()
+                Task { await state.reload() }
+            }
         }
     }
 }

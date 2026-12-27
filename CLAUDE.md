@@ -36,19 +36,22 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - `ios/project.yml` — XcodeGen の設定。`.xcodeproj` はここから生成し、コミットしない（`.gitignore` 済み）。ファイルを足したり消したりしたら `xcodegen` で作り直す
 - `ios/Keyboard/` — キーボード拡張（UIKit）
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、結果の整形と入力、面の切り替えと手入力の反映
-  - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリックと記号の一覧）・`AlphabetKeyboardView.swift`（英字）
+  - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリックと記号の一覧）・`AlphabetKeyboardView.swift`（英字と、同じ配列の数字・記号）
+  - `KeyFeedback.swift` — 手入力の面のキーのクリック音・振動・押している色。音は入力ビューが `KeyboardInputView` であることが条件
   - `DeleteKey.swift` — 全部の面の削除キー。左へ滑らせて離すと改行の手前まで消す（カーソルの前の文はアプリが返した範囲まで。#137）
   - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
-  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+  - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
-- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音はしない
+- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 4画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
+  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+  - `AppRecording.swift` — 本体アプリで録音する方式（#160・試験中）の受け渡し。本体アプリ（`AppRecorder.swift`・`PiPController.swift`）が待機している間だけ、キーボードは録音を本体アプリに頼み、移動中も録音が続く。小窓は「通話」（ビデオ通話の PiP。小窓が見えない）が標準で、「動画」も選べる。どちらも実機で録音できた。一度待機を始めると、アプリを開くたびに自動で待機する（実機では未確認）。長時間の待機は未確認
   - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
   - `AIUsage.swift` — 整形に使うモデルの名前・単価と、日ごと・モデルごとのトークン数（App Group の UserDefaults、60日分。文の内容は持たない）。キーボードが API の応答の `usage` を足し、本体アプリの「AI」が単価を掛けて利用料の目安にする。モデルを替えるときは単価も公式の価格で直し、前のモデルを `AIModel.all` に残す。試し書きの整形も費用がかかるので数える（#165）
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
