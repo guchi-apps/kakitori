@@ -92,12 +92,9 @@ enum WordDictionary {
         return trimmed.applyingTransform(.hiraganaToKatakana, reverse: true) ?? trimmed
     }
 
-    /// かなキーボードで打てる読みか（ひらがな・長音・記号。漢字・英数字・空白は打てない）
+    /// かなキーボードで打てる読みか。かなのキー（`FlickKey.kana`）の文字と、小書き・濁点の切り替え先だけ
     static func isTypableReading(_ reading: String) -> Bool {
-        reading.allSatisfy { character in
-            if character == "ー" || ("ぁ"..."ゖ").contains(character) { return true }
-            return !(character.isLetter || character.isNumber || character.isWhitespace)
-        }
+        reading.allSatisfy { ("ぁ"..."ゖ").contains($0) || "ー〜「」、。？！…".contains($0) }
     }
 
     /// 読みごとの、候補に出す文字。キーボードだけの登録を先に、次に読みを付けた単語を並べる

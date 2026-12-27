@@ -231,7 +231,7 @@ private struct ReadingSection: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !WordDictionary.isTypableReading(WordDictionary.normalizedReading(reading)) {
-                Text("読みは、ひらがなか記号で書いてください").foregroundStyle(Theme.danger)
+                Text("読みは、かなキーボードで打てる文字（ひらがな・ー・句読点など）で書いてください").foregroundStyle(Theme.danger)
             }
         } header: {
             Text("読み")
