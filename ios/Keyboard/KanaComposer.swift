@@ -140,6 +140,18 @@ final class KanaComposer {
         if isLive, length > 1 {
             liveCandidate = candidates.first { $0.rubyCount == length }
         }
+        if let liveCandidate { offerReading(after: liveCandidate) }
+    }
+
+    /// ライブ変換では下線が読みのままにならないので、かなで確定できるように読みを 2 番目の候補にする
+    /// （「次候補」1 回か、候補のタップで選ぶ）
+    private func offerReading(after live: Candidate) {
+        guard live.text != reading else { return }
+        let kana = candidates.first { $0.text == reading }
+            ?? Candidate(text: reading, value: live.value, composingCount: .surfaceCount(reading.count),
+                         lastMid: live.lastMid, data: [])
+        candidates.removeAll { $0.text == reading || $0.text == live.text }
+        candidates.insert(contentsOf: [live, kana], at: 0)
     }
 
     private static let options: ConvertRequestOptions = {
