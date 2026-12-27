@@ -14,8 +14,9 @@ enum KeyAction {
     /// そのまま入力する文字
     case text(String)
     /// 削除キーを押した・離した（または滑らせ始めた）。
-    /// 離した位置で続けて、`deleteTap`（1 文字）か `deleteLine`（左へ滑らせた）を送る
-    case deleteDown, deleteUp, deleteTap, deleteLine
+    /// 離した位置で続けて、`deleteTap`（1 文字）・`deleteLine`（左へ滑らせた）・
+    /// `deleteAll`（左へ滑らせてから上へ動かした）のどれかを送る
+    case deleteDown, deleteUp, deleteTap, deleteLine, deleteAll
     case space, enter
     /// ◀▶ を押した・離した
     case cursorDown(Int), cursorUp
