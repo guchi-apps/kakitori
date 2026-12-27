@@ -46,8 +46,10 @@ final class KeyboardView: UIView {
     let alphabetButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
     private let bandLabel = UILabel()
-    private let innerRing = KeyboardView.makeRing(alpha: 0.35, cornerRadius: 43)
-    private let outerRing = KeyboardView.makeRing(alpha: 0.15, cornerRadius: 51)
+    /// 録音中にボタンの中へ出す、停止の印と音の波
+    private let stopMark = UIImageView(image: UIImage(systemName: "stop.fill"))
+    private let waveform = WaveformView()
+    private lazy var recordingContent = UIStackView(arrangedSubviews: [stopMark, waveform])
 
     static let keyColor = dynamic(light: .white, dark: UIColor(white: 0.42, alpha: 1))
     static let functionKeyColor = dynamic(
@@ -85,13 +87,15 @@ final class KeyboardView: UIView {
     func showMic(_ title: String, symbol: String?, style: MicStyle) {
         var configuration = UIButton.Configuration.filled()
         configuration.cornerStyle = .capsule
-        configuration.title = title
-        configuration.image = symbol.flatMap { UIImage(systemName: $0) }
+        // 録音中は、文字の代わりに停止の印と波を重ねて出す（`title` は読み上げにだけ使う）
+        let recording = style == .recording
+        configuration.title = recording ? nil : title
+        configuration.image = recording ? nil : symbol.flatMap { UIImage(systemName: $0) }
         configuration.imagePadding = 8
         configuration.showsActivityIndicator = style == .busy
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
-            attributes.font = .boldSystemFont(ofSize: 20)
+            attributes.font = .boldSystemFont(ofSize: 17)
             return attributes
         }
         switch style {
@@ -107,18 +111,14 @@ final class KeyboardView: UIView {
         }
         micButton.configuration = configuration
         micButton.accessibilityLabel = title
-        if style != .recording { setLevel(0) }
-        innerRing.isHidden = style != .recording
-        outerRing.isHidden = style != .recording
+        recordingContent.isHidden = !recording
+        stopMark.isHidden = symbol != "stop.fill"
+        if !recording { waveform.reset() }
     }
 
-    /// マイクに入っている音の大きさ（0...1）に合わせて、ボタン周りの波紋を広げる
+    /// マイクに入っている音の大きさ（0...1）を波に足す
     func setLevel(_ level: CGFloat) {
-        let level = min(max(level, 0), 1)
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.innerRing.transform = CGAffineTransform(scaleX: 1 + level * 0.06, y: 1 + level * 0.18)
-            self.outerRing.transform = CGAffineTransform(scaleX: 1 + level * 0.12, y: 1 + level * 0.36)
-        }
+        waveform.add(min(max(level, 0), 1))
     }
 
     // MARK: - 組み立て
@@ -137,7 +137,7 @@ final class KeyboardView: UIView {
             bandLabel.trailingAnchor.constraint(equalTo: textArea.trailingAnchor),
             bandLabel.bottomAnchor.constraint(lessThanOrEqualTo: textArea.bottomAnchor),
             centerY,
-            textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 2)),
+            textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)),
         ])
 
         var undo = Self.bandButtonConfiguration(title: "取り消し")
@@ -163,24 +163,24 @@ final class KeyboardView: UIView {
         pin(bandRow, to: band)
 
         let micArea = UIView()
-        for view in [outerRing, innerRing, micButton] {
+        for view in [micButton, recordingContent] {
             view.translatesAutoresizingMaskIntoConstraints = false
             micArea.addSubview(view)
         }
+        stopMark.tintColor = .white
+        stopMark.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 14)
+        recordingContent.spacing = 12
+        recordingContent.alignment = .center
+        recordingContent.isUserInteractionEnabled = false
+        recordingContent.isHidden = true
         NSLayoutConstraint.activate([
             micButton.centerXAnchor.constraint(equalTo: micArea.centerXAnchor),
             micButton.centerYAnchor.constraint(equalTo: micArea.centerYAnchor),
-            micButton.widthAnchor.constraint(equalToConstant: 220),
-            micButton.heightAnchor.constraint(equalToConstant: 72),
+            micButton.widthAnchor.constraint(equalToConstant: 180),
+            micButton.heightAnchor.constraint(equalToConstant: 52),
+            recordingContent.centerXAnchor.constraint(equalTo: micButton.centerXAnchor),
+            recordingContent.centerYAnchor.constraint(equalTo: micButton.centerYAnchor),
         ])
-        for (ring, inset) in [(innerRing, CGFloat(7)), (outerRing, CGFloat(15))] {
-            NSLayoutConstraint.activate([
-                ring.topAnchor.constraint(equalTo: micButton.topAnchor, constant: -inset),
-                ring.bottomAnchor.constraint(equalTo: micButton.bottomAnchor, constant: inset),
-                ring.leadingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -inset),
-                ring.trailingAnchor.constraint(equalTo: micButton.trailingAnchor, constant: inset),
-            ])
-        }
 
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.accessibilityLabel = "次のキーボード"
@@ -203,7 +203,7 @@ final class KeyboardView: UIView {
         let stack = UIStackView(arrangedSubviews: [band, micArea, keyRow])
         stack.axis = .vertical
         NSLayoutConstraint.activate([
-            band.heightAnchor.constraint(equalToConstant: 60),
+            band.heightAnchor.constraint(equalToConstant: 76),
             keyRow.heightAnchor.constraint(equalToConstant: 44),
         ])
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -258,16 +258,54 @@ final class KeyboardView: UIView {
         button.layer.shadowRadius = 0
     }
 
-    private static func makeRing(alpha: CGFloat, cornerRadius: CGFloat) -> UIView {
-        let ring = UIView()
-        ring.backgroundColor = UIColor.systemGray.withAlphaComponent(alpha)
-        ring.layer.cornerRadius = cornerRadius
-        ring.isUserInteractionEnabled = false
-        ring.isHidden = true
-        return ring
-    }
-
     private static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+}
+
+/// 音の大きさの履歴を、右から左へ流れる縦棒で描く
+private final class WaveformView: UIView {
+    private static let count = 17
+    private static let barWidth: CGFloat = 3
+    private static let gap: CGFloat = 3
+    private static let height: CGFloat = 28
+
+    private let bars = (0..<WaveformView.count).map { _ in CALayer() }
+    private var levels = [CGFloat](repeating: 0, count: WaveformView.count)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for bar in bars {
+            bar.backgroundColor = UIColor.white.cgColor
+            bar.cornerRadius = Self.barWidth / 2
+            layer.addSublayer(bar)
+        }
+        draw()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: CGFloat(Self.count) * (Self.barWidth + Self.gap) - Self.gap, height: Self.height)
+    }
+
+    func add(_ level: CGFloat) {
+        levels.removeFirst()
+        levels.append(level)
+        draw()
+    }
+
+    func reset() {
+        levels = [CGFloat](repeating: 0, count: Self.count)
+        draw()
+    }
+
+    private func draw() {
+        for (index, bar) in bars.enumerated() {
+            let height = Self.barWidth + (Self.height - Self.barWidth) * levels[index]
+            bar.frame = CGRect(x: CGFloat(index) * (Self.barWidth + Self.gap), y: (Self.height - height) / 2,
+                               width: Self.barWidth, height: height)
+        }
     }
 }

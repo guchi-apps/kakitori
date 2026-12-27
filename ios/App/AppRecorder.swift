@@ -163,7 +163,7 @@ final class AppRecorder {
                                  guard recorder.transcriber === transcriber else { return }
                                  transcriber?.append(data)
                                  recorder.state?.level = level
-                                 if Date().timeIntervalSince(recorder.savedAt) > 0.2 { recorder.publish() }
+                                 if Date().timeIntervalSince(recorder.savedAt) > 0.08 { recorder.publish() }
                              })
             try engine.start()
             microphone = engine
