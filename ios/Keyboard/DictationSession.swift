@@ -358,6 +358,14 @@ final class DictationSession {
         endCapture()
     }
 
+    /// まだ何も聞き取れていない録音を取りやめる（#189）。何も残さず、確定も待たない
+    func cancel() {
+        guard phase == .opening || phase == .recording, heard.isEmpty else { return }
+        SharedLog.add("web", "録音を取りやめる")
+        DictationDraft.remove(draftID)
+        finish(.ended(notice: nil))
+    }
+
     /// 録音を止める。開き直しを待っていてマイクが閉じているときも、止めたことにして先へ進む
     private func endCapture() {
         if let remoteID {
