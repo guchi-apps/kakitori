@@ -22,7 +22,7 @@ enum KeyAction {
     case switchFace(KeyboardFace)
 }
 
-/// 声の面。上から、文字起こしの帯（認識結果に戻す・取り消し付き）・話すボタン・基本キー。
+/// 声の面。上から、文字起こしの帯（コピー・認識結果に戻す・取り消し付き）・話すボタン・基本キー。
 /// 状態は持たず、`KeyboardViewController` が `showBand` と `showMic` で反映する。
 final class KeyboardView: UIView {
     enum BandStyle {
@@ -36,6 +36,7 @@ final class KeyboardView: UIView {
     static let height: CGFloat = 260
 
     let micButton = UIButton(configuration: .filled())
+    let copyButton = UIButton(configuration: .gray())
     let undoButton = UIButton(configuration: .gray())
     let restoreButton = UIButton(configuration: .gray())
     let globeButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
@@ -140,19 +141,18 @@ final class KeyboardView: UIView {
             textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)),
         ])
 
-        var undo = Self.bandButtonConfiguration(title: "取り消し")
-        undo.image = UIImage(systemName: "arrow.uturn.backward")
-        undo.imagePadding = 4
-        undo.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12)
-        undoButton.configuration = undo
-        restoreButton.configuration = Self.bandButtonConfiguration(title: "認識結果に戻す")
-        restoreButton.isHidden = true
-        for button in [restoreButton, undoButton] {
-            button.setContentHuggingPriority(.required, for: .horizontal)
-            button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for button in [copyButton, restoreButton, undoButton] {
+            button.configuration = Self.bandButtonConfiguration()
+            button.widthAnchor.constraint(equalToConstant: 50).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 50).isActive = true
         }
+        Self.setBandButton(copyButton, title: "コピー", symbol: "doc.on.doc", label: "コピー")
+        Self.setBandButton(restoreButton, title: "原文", symbol: "waveform", label: "認識結果に戻す")
+        Self.setBandButton(undoButton, title: "取消", symbol: "arrow.uturn.backward", label: "取り消し")
+        copyButton.isHidden = true
+        restoreButton.isHidden = true
 
-        let bandRow = UIStackView(arrangedSubviews: [textArea, restoreButton, undoButton])
+        let bandRow = UIStackView(arrangedSubviews: [textArea, copyButton, restoreButton, undoButton])
         bandRow.spacing = 6
         bandRow.alignment = .center
         bandRow.isLayoutMarginsRelativeArrangement = true
@@ -227,13 +227,23 @@ final class KeyboardView: UIView {
         ])
     }
 
-    private static func bandButtonConfiguration(title: String) -> UIButton.Configuration {
+    /// 帯のボタンの中身を入れ替える。表示は短くし、`label` は読み上げに使う
+    static func setBandButton(_ button: UIButton, title: String, symbol: String, label: String) {
+        button.configuration?.title = title
+        button.configuration?.image = UIImage(systemName: symbol)
+        button.accessibilityLabel = label
+    }
+
+    /// アイコンの下に短い文字を置く
+    private static func bandButtonConfiguration() -> UIButton.Configuration {
         var configuration = UIButton.Configuration.gray()
-        configuration.title = title
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 9, bottom: 10, trailing: 9)
+        configuration.imagePlacement = .top
+        configuration.imagePadding = 3
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
-            attributes.font = .systemFont(ofSize: 13)
+            attributes.font = .systemFont(ofSize: 11)
             return attributes
         }
         configuration.baseForegroundColor = .label
