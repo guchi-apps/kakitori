@@ -14,6 +14,9 @@ final class AlphabetKeyboardView: UIView {
     var onAction: ((KeyAction) -> Void)?
     let globeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
+    /// 上の空きに出す「選んだ文を声で直す」
+    let editButton = KeyboardView.makeEditStrip()
+
     private static let popupColor = UIColor {
         $0.userInterfaceStyle == .dark ? UIColor(white: 0.54, alpha: 1) : .white
     }
@@ -83,8 +86,14 @@ final class AlphabetKeyboardView: UIView {
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        editButton.addAction(UIAction { [weak self] _ in self?.onAction?(.editSelection) }, for: .touchUpInside)
+        addSubview(editButton)
 
         var constraints = [
+            editButton.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            editButton.heightAnchor.constraint(equalToConstant: 38),
+            editButton.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+            editButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 50),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),

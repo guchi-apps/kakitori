@@ -33,7 +33,7 @@ PROVIDERS = {
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "https://api.anthropic.com", "/v1/messages"),
     "openai": ("OPENAI_API_KEY", "OPENAI_BASE_URL", "https://api.openai.com", "/v1/responses"),
 }
-PROMPTS = ["rules", "rules-examples", "memo", "issue"]
+PROMPTS = ["rules", "rules-examples", "memo", "issue", "edit"]
 
 # 価格は 100 万トークンあたりの USD（入力, 出力）。Haiku 5.5 は 10 万トークンまでの価格。
 # Opus 5.5 と Sonnet 5.6 は thinking を切れないので effort だけを下げる。OpenAI の 2 つは推論なし（none）。
@@ -66,9 +66,17 @@ def load_cases(path):
     return [json.loads(line) for line in lines if line.strip()]
 
 
-def request_body(model, system, text):
+def user_message(case):
+    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文を声で直す指示（#198）"""
+    if "selection" in case:
+        return (f"<selection>{case['selection']}</selection>\n"
+                f"<instruction>{case['input']}</instruction>")
+    return f"<transcript>{case['input']}</transcript>"
+
+
+def request_body(model, system, message):
     params = MODELS[model]["params"]
-    messages = [{"role": "user", "content": f"<transcript>{text}</transcript>"}]
+    messages = [{"role": "user", "content": message}]
     if MODELS[model]["provider"] == "openai":
         return {**params, "max_output_tokens": MAX_TOKENS, "instructions": system,
                 "input": messages, "store": False}
@@ -88,7 +96,7 @@ def parse(provider, data):
     return text, (data.get("incomplete_details") or {}).get("reason") or data["status"]
 
 
-def call_codex(model, prompt, text):
+def call_codex(model, prompt, message):
     """プロンプトは Codex の指示文を置き換えて渡す。空のディレクトリで動かし、設定や道具は読ませない。"""
     params = MODELS[model]["params"]
     command = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
@@ -99,7 +107,7 @@ def call_codex(model, prompt, text):
     env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
     with tempfile.TemporaryDirectory() as empty:
         start = time.monotonic()
-        done = subprocess.run(command, input=f"<transcript>{text}</transcript>", cwd=empty, env=env,
+        done = subprocess.run(command, input=message, cwd=empty, env=env,
                               capture_output=True, text=True, timeout=180)
         seconds = time.monotonic() - start
     events = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
@@ -113,7 +121,7 @@ def call_codex(model, prompt, text):
     return output, "tool_use" if others else "end_turn", turn["usage"], seconds
 
 
-def call_claude_cli(model, prompt, text):
+def call_claude_cli(model, prompt, message):
     """指示文はプロンプトのファイルで置き換え、道具・設定・MCP は読ませない。"""
     params = MODELS[model]["params"]
     command = ["claude", "-p", "--model", params["model"], "--effort", params["output_config"]["effort"],
@@ -121,7 +129,7 @@ def call_claude_cli(model, prompt, text):
                "--output-format", "json", "--system-prompt-file", str(EVAL / "prompts" / f"{prompt}.txt")]
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     with tempfile.TemporaryDirectory() as empty:
-        done = subprocess.run(command, input=f"<transcript>{text}</transcript>", cwd=empty, env=env,
+        done = subprocess.run(command, input=message, cwd=empty, env=env,
                               capture_output=True, text=True, timeout=180)
     data = json.loads(done.stdout) if done.returncode == 0 else {"is_error": True}
     if data["is_error"]:
@@ -211,6 +219,7 @@ def differences(rows, cases):
         if not found:
             continue
         lines += [f"### {case['id']}（{case['category']}）", "",
+                  *([f"- 選んだ文: {case['selection']}"] if "selection" in case else []),
                   f"- 入力: {case['input']}"]
         if case["expected"] is not None:
             lines.append(f"- 期待: {case['expected'] or '（空）'}")
@@ -243,7 +252,7 @@ def main():
         # 日本語は 1 文字 1 トークン前後。見込みは出力（thinking 込み）300 トークン、上限は max_tokens いっぱい。
         expected = limit = 0.0
         for model, prompt, case, _ in plan:
-            tokens = len(systems[prompt]) + len(case["input"]) + 50
+            tokens = len(systems[prompt]) + len(user_message(case)) + 50
             price_in, price_out = MODELS[model]["price"]
             expected += (tokens * price_in + 300 * price_out) / 1e6
             limit += (tokens * 1.5 * price_in + MAX_TOKENS * price_out) / 1e6
@@ -264,11 +273,11 @@ def main():
         model, prompt, case, repeat = item
         provider = MODELS[model]["provider"]
         if provider == "codex":
-            output, stop_reason, usage, seconds = call_codex(model, prompt, case["input"])
+            output, stop_reason, usage, seconds = call_codex(model, prompt, user_message(case))
         elif provider == "claude-cli":
-            output, stop_reason, usage, seconds = call_claude_cli(model, prompt, case["input"])
+            output, stop_reason, usage, seconds = call_claude_cli(model, prompt, user_message(case))
         else:
-            data, seconds = call(request_body(model, systems[prompt], case["input"]), *endpoints[model])
+            data, seconds = call(request_body(model, systems[prompt], user_message(case)), *endpoints[model])
             output, stop_reason = parse(provider, data)
             usage = data["usage"]
         price_in, price_out = MODELS[model]["price"]
