@@ -43,6 +43,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # 移動中も録音する方式（#160）。キーボードの Info.plist には入れない（ITMS-90363）
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSMicrophoneUsageDescription: 音声入力のためにマイクを使います
         NSSpeechRecognitionUsageDescription: 録音した音声を文字に起こすために使います

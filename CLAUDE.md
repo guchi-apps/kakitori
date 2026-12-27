@@ -42,13 +42,14 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
-  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
-- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音はしない
+- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
+  - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
+  - `AppRecording.swift` — 本体アプリで録音する方式（#160・試験中）の受け渡し。本体アプリ（`AppRecorder.swift`・`PiPController.swift`）が待機している間だけ、キーボードは録音を本体アプリに頼み、移動中も録音が続く。小窓は「通話」（ビデオ通話の PiP。小窓が見えない）が標準で、「動画」も選べる。どちらも実機で録音できた。一度待機を始めると、アプリを開くたびに自動で待機する（実機では未確認）。長時間の待機は未確認
   - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）

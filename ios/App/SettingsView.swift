@@ -16,6 +16,16 @@ struct SettingsView: View {
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
 
+            SectionTitle("移動中も録音")
+            NavigationLink {
+                AppRecordingView()
+            } label: {
+                CardRow(title: "本体アプリで録音する", divider: false) { Text("試験中 ›") }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .card(padding: 2)
+
             SectionTitle("単語帳")
             NavigationLink {
                 DictionaryView()

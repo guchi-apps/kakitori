@@ -1,0 +1,81 @@
+import Foundation
+
+/// 本体アプリで録音するとき（#160。別のアプリへ移っても録音を続けるための試験中の方式）の、
+/// 本体アプリとキーボードの受け渡し。合図は Darwin Notification、中身は App Group に置く。
+/// 本体アプリが待機している間だけ、キーボードはこの方式を使う
+enum AppRecording {
+    enum Signal: String {
+        case start, stop
+        var name: CFString { "com.guchi.kakitori.apprecording.\(rawValue)" as CFString }
+
+        func post() {
+            CFNotificationCenterPostNotification(
+                CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(name), nil, nil, true)
+        }
+    }
+
+    struct State: Codable {
+        enum Phase: String, Codable { case recording, finalizing, done }
+        /// 録音 1 回ごとの番号。キーボードが決める
+        var id: UUID
+        var phase: Phase
+        var text = ""
+        var level: Float = 0
+        var notice: String?
+        var savedAt = Date()
+    }
+
+    private static let heartbeatKey = "appRecordingHeartbeat"
+    private static let requestKey = "appRecordingRequest"
+
+    // MARK: - 本体アプリが待機しているか
+
+    static var isAvailable: Bool {
+        guard let date = AppGroup.defaults?.object(forKey: heartbeatKey) as? Date else { return false }
+        return abs(date.timeIntervalSinceNow) < 3
+    }
+
+    static func beat() { AppGroup.defaults?.set(Date(), forKey: heartbeatKey) }
+
+    static func stopBeating() { AppGroup.defaults?.removeObject(forKey: heartbeatKey) }
+
+    // MARK: - 開始の依頼
+
+    static var requestedID: UUID? {
+        get { AppGroup.defaults?.string(forKey: requestKey).flatMap(UUID.init) }
+        set { AppGroup.defaults?.set(newValue?.uuidString, forKey: requestKey) }
+    }
+
+    // MARK: - 状態（認識結果を含むので、バックアップ対象外のファイルに置き、受け取ったら消す）
+
+    private static var fileURL: URL? {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)
+        else { return nil }
+        let directory = container.appendingPathComponent("AppRecording", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("state.json")
+    }
+
+    static var state: State? {
+        guard let url = fileURL, let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder().decode(State.self, from: data) else { return nil }
+        guard Date().timeIntervalSince(state.savedAt) < 24 * 60 * 60 else {
+            clear()
+            return nil
+        }
+        return state
+    }
+
+    static func save(_ state: State) {
+        var state = state
+        state.savedAt = Date()
+        guard let url = fileURL, BackupExclusion.apply(to: url.deletingLastPathComponent()),
+              let data = try? JSONEncoder().encode(state) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func clear() {
+        guard let url = fileURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
