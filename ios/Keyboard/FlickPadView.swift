@@ -541,6 +541,8 @@ final class FlickPadView: UIView {
     private let closeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     /// 一覧を開いている間は隠すビュー
     private var coveredViews: [UIView] = []
+    /// 候補の帯に重ねる「選んだ文を声で直す」
+    let editButton = KeyboardView.makeEditStrip()
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
     private let spaceButton = SpaceKey(type: .system)
@@ -679,6 +681,8 @@ final class FlickPadView: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         coveredViews = [bar, leftColumn] + middleColumns
+        editButton.addAction(UIAction { [weak self] _ in self?.send(.editSelection) }, for: .touchUpInside)
+        addSubview(editButton)
         for view in [candidateGrid, closeButton] {
             view.isHidden = true
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -693,6 +697,11 @@ final class FlickPadView: UIView {
             closeButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             closeButton.leadingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
             closeButton.trailingAnchor.constraint(equalTo: rightColumn.trailingAnchor),
+
+            editButton.topAnchor.constraint(equalTo: bar.topAnchor),
+            editButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            editButton.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            editButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
 
             openButton.topAnchor.constraint(equalTo: bar.topAnchor),
             openButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
