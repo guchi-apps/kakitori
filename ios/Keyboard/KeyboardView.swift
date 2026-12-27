@@ -263,7 +263,7 @@ final class KeyboardView: UIView {
     }
 }
 
-/// 音の大きさの履歴を、右から左へ流れる縦棒で描く
+/// 今の声の大きさに合わせて、縦棒全体がその場で波打つ
 private final class WaveformView: UIView {
     private static let count = 17
     private static let barWidth: CGFloat = 3
@@ -271,7 +271,7 @@ private final class WaveformView: UIView {
     private static let height: CGFloat = 28
 
     private let bars = (0..<WaveformView.count).map { _ in CALayer() }
-    private var levels = [CGFloat](repeating: 0, count: WaveformView.count)
+    private var level: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -290,22 +290,30 @@ private final class WaveformView: UIView {
         CGSize(width: CGFloat(Self.count) * (Self.barWidth + Self.gap) - Self.gap, height: Self.height)
     }
 
-    func add(_ level: CGFloat) {
-        levels.removeFirst()
-        levels.append(level)
+    /// 大きくなるときはすぐ、小さくなるときは少し残して下げる
+    func add(_ new: CGFloat) {
+        // 普通の話し声でもよく動くように、小さい音を持ち上げる
+        level = max(pow(new, 0.6), level * 0.7)
         draw()
     }
 
     func reset() {
-        levels = [CGFloat](repeating: 0, count: Self.count)
+        level = 0
         draw()
     }
 
     private func draw() {
+        CATransaction.begin()
+        // 指定しないと 0.25 秒かけて変わり、声より遅れて見える
+        CATransaction.setAnimationDuration(0.06)
         for (index, bar) in bars.enumerated() {
-            let height = Self.barWidth + (Self.height - Self.barWidth) * levels[index]
+            // 中央ほど高い山にして、棒ごとに少し揺らす
+            let shape = sin(CGFloat(index + 1) / CGFloat(Self.count + 1) * .pi)
+            let height = Self.barWidth
+                + (Self.height - Self.barWidth) * level * shape * CGFloat.random(in: 0.55...1)
             bar.frame = CGRect(x: CGFloat(index) * (Self.barWidth + Self.gap), y: (Self.height - height) / 2,
                                width: Self.barWidth, height: height)
         }
+        CATransaction.commit()
     }
 }
