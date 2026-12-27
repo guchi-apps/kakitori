@@ -52,9 +52,21 @@ final class AppState {
         didSet { UserDefaults.standard.set(historyNoticeSeen, forKey: "historyNoticeSeen") }
     }
 
-    /// 自動で登録した語を整形で送る案内を見たか。上の案内を閉じ済みの人にも一度だけ知らせる
-    var autoWordsNoticeSeen = UserDefaults.standard.bool(forKey: "autoWordsNoticeSeen") {
-        didSet { UserDefaults.standard.set(autoWordsNoticeSeen, forKey: "autoWordsNoticeSeen") }
+    /// 単語を外部へ送る案内を確認したか。上の案内を閉じ済みの人にも一度だけ知らせる。
+    /// 確認するまで固有名詞の判定は送らない。前の版の案内（`autoWordsNoticeSeen`）は判定に触れていないので引き継がない
+    var wordSendNoticeSeen = UserDefaults.standard.bool(forKey: "wordSendNoticeSeen") {
+        didSet {
+            UserDefaults.standard.set(wordSendNoticeSeen, forKey: "wordSendNoticeSeen")
+            if wordSendNoticeSeen { refreshDictionary() }
+        }
+    }
+
+    /// 判定を待っている語があるか
+    private(set) var hasUnjudgedWords = false
+
+    /// 単語を送る案内をホームに出すか
+    var needsWordSendNotice: Bool {
+        !wordSendNoticeSeen && (!autoWords.isEmpty || (polishEnabled && hasAPIKey && hasUnjudgedWords))
     }
 
     private(set) var hasAPIKey = false
@@ -126,15 +138,16 @@ final class AppState {
         hasTypedWords = !typed.isEmpty
         candidates = WordDictionary.candidates(from: texts, typed: typed, words: words,
                                                autoWords: autoWords, dismissed: dismissedWords)
+        hasUnjudgedWords = !WordDictionary.unjudgedWords(in: texts).isEmpty
         judgeWords()
     }
 
     private var isJudgingWords = false
 
     /// 履歴に何度も出る語のうち未判定のものを、固有名詞かどうか API で判定して単語帳を作り直す。
-    /// 整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
+    /// 案内を確認する前と整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
     private func judgeWords() {
-        guard !isJudgingWords, polishEnabled, let apiKey = APIKeyStore.read() else { return }
+        guard !isJudgingWords, wordSendNoticeSeen, polishEnabled, let apiKey = APIKeyStore.read() else { return }
         let unjudged = WordDictionary.unjudgedWords(in: entries.map(\.text))
         guard !unjudged.isEmpty else { return }
         isJudgingWords = true
