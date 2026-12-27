@@ -68,6 +68,19 @@
 - 1600 字は途切れたので、`max_tokens` を 4096 に上げた（4096 では測り直していない）
 - 測った時点のアプリの通信の上限は一律 3 秒で、約 400 字を超えると時間切れになる見込みだった。#129 で文字数に応じた 3〜15 秒（3 +（文字数 - 200）÷ 100）にした。値は仮。5.5 の長い入力は測っていないので、移行で悪くなったかは分からない
 
+## メモと Issue のモード（#164）
+
+会話は `rules.txt` のまま変えず、[`prompts/memo.txt`](prompts/memo.txt) と [`prompts/issue.txt`](prompts/issue.txt) を足した。2026-12-27、Sonnet 5.6・`effort: low`、各 3 回。API キーを使わず Claude Code（`sonnet-cli`）で呼んだので、応答時間は CLI が報告する API の時間（4 並列）で、アプリの実測ではない。
+
+| モード | 例文 | 必須・禁止語 | 応答時間 中央値 | 95% |
+|---|---|---|---|---|
+| メモ | [`cases-memo.jsonl`](cases-memo.jsonl) 11 件 | 33/33 | 0.90 秒 | 2.37 秒 |
+| Issue | [`cases-issue.jsonl`](cases-issue.jsonl) 10 件 | 30/30 | 1.00 秒 | 2.20 秒 |
+
+- 段落や見出しの分け方は正解が1つに決まらないので、`expected` を `null` にし、必須・禁止語と全出力の目視で見る（[メモ](results/20261227-1320-cases-memo.md)・[Issue](results/20261227-1320-cases-issue.md)）。目視でも、話していない内容の追加と要約は見当たらなかった。同じ例文を見ながらプロンプトを直したので、別の話し方でも同じとは限らない
+- 「フィラーしか無ければ何も出力しない」と書くと、「整える内容はありません」のような説明文が返り、そのまま入力されてしまう。`<empty>` と出力させ、アプリ側で空にする。`rules.txt` も Claude Code 経由では同じ説明文を返した（API を直接呼んだ過去の評価では起きていないので、変えていない）
+- 長い入力（`cases-long.jsonl`、各 2 回、6 並列）は、約 400 字で 2.3〜2.4 秒、約 800 字で 3.4〜5.6 秒、約 1600 字で 3.4〜9.2 秒。どれも今の上限（5・9・15 秒）に収まり、`end_turn` だった。800・1600 字は繰り返しの文なので、まとめて短くなった回が多い
+
 ## OpenAI のモデル（品質だけの参考値）
 
 2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
@@ -116,6 +129,7 @@
 |---|---|
 | `input` / `expected` | 認識結果らしい文と、期待する整形後の文 |
 | `accept` | ほかに正しいとする文 |
+| `expected` が `null` | 正解を決めない。一致は数えず、全出力を一覧に出す |
 | `must` / `must_not` | 出力に必ず含む語・含んではいけない語 |
 
 「完全一致」は `expected` か `accept` と同じ、「句読点を除いて一致」は記号と空白を無視して同じ、の件数。表記の好みで外れるので、一覧を読んで判断する。
@@ -130,5 +144,12 @@ read -rs K && ANTHROPIC_API_KEY=$K python3 eval/run.py; unset K
 ```
 
 OpenAI は `OPENAI_API_KEY` で `--models luna terra`。ChatGPT のサブスク枠で品質だけ見るなら `--models luna-codex terra-codex --repeat 1`（Codex CLI のログインが要る）。
+
+API キーが無ければ、ログイン済みの Claude Code で呼べる。
+
+```bash
+python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl --jobs 4
+python3 eval/run.py --models sonnet-cli --prompts issue --cases eval/cases-issue.jsonl --jobs 4
+```
 
 `--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。`--cases eval/cases-long.jsonl` で長い入力を測る。結果は `eval/results/` に日時の名前で残る。

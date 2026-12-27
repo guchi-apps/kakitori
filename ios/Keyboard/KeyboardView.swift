@@ -24,7 +24,7 @@ enum KeyAction {
     case switchFace(KeyboardFace)
 }
 
-/// 声の面。上から、文字起こしの帯（コピー・認識結果に戻す・取り消し付き）・話すボタン・基本キー。
+/// 声の面。上から、文字起こしの帯（下の段に整形のモード・コピー・認識結果に戻す・取り消し）・話すボタン・基本キー。
 /// 状態は持たず、`KeyboardViewController` が `showBand` と `showMic` で反映する。
 final class KeyboardView: UIView {
     enum BandStyle {
@@ -39,6 +39,7 @@ final class KeyboardView: UIView {
 
     let micButton = UIButton(configuration: .filled())
     let copyButton = UIButton(configuration: .gray())
+    let modeButton = UIButton(configuration: .plain())
     let undoButton = UIButton(configuration: .gray())
     let restoreButton = UIButton(configuration: .gray())
     let globeButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
@@ -87,6 +88,18 @@ final class KeyboardView: UIView {
         }
     }
 
+    /// 帯の左下に、いまの整形のモードを出す。nil なら隠す
+    func showMode(_ mode: PolishMode?, isEnabled: Bool) {
+        modeButton.isHidden = mode == nil
+        modeButton.isEnabled = isEnabled
+        guard let mode else { return }
+        modeButton.configuration?.title = mode.title
+        modeButton.configuration?.image = UIImage(systemName: mode.symbol)
+        modeButton.accessibilityLabel = "整形のモード"
+        modeButton.accessibilityValue = mode.title
+        modeButton.accessibilityHint = "タップすると「\(mode.next.title)」に切り替えます"
+    }
+
     func showMic(_ title: String, symbol: String?, style: MicStyle) {
         var configuration = UIButton.Configuration.filled()
         configuration.cornerStyle = .capsule
@@ -128,26 +141,40 @@ final class KeyboardView: UIView {
 
     private func build() {
         deleteButton.givesFeedback = false
-        // 帯: 長い文は上の行を切り落として、末尾（いま話しているところ）を見せる
+        // 帯の上の段: 長い文は上の行を切り落として、末尾（いま話しているところ）を見せる
         let textArea = UIView()
         textArea.clipsToBounds = true
         bandLabel.numberOfLines = 0
         bandLabel.translatesAutoresizingMaskIntoConstraints = false
         textArea.addSubview(bandLabel)
-        let centerY = bandLabel.centerYAnchor.constraint(equalTo: textArea.centerYAnchor)
-        centerY.priority = .defaultLow
+        let top = bandLabel.topAnchor.constraint(equalTo: textArea.topAnchor)
+        top.priority = .defaultLow
         NSLayoutConstraint.activate([
             bandLabel.leadingAnchor.constraint(equalTo: textArea.leadingAnchor),
             bandLabel.trailingAnchor.constraint(equalTo: textArea.trailingAnchor),
             bandLabel.bottomAnchor.constraint(lessThanOrEqualTo: textArea.bottomAnchor),
-            centerY,
+            top,
             textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)),
         ])
 
+        // 下の段: 左に整形のモード、右にコピー・認識結果に戻す・取り消し
+        var mode = UIButton.Configuration.plain()
+        mode.imagePadding = 5
+        mode.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        mode.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 10)
+        mode.baseForegroundColor = .label
+        mode.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = .systemFont(ofSize: 13, weight: .semibold)
+            return attributes
+        }
+        modeButton.configuration = mode
         for button in [copyButton, restoreButton, undoButton] {
             button.configuration = Self.bandButtonConfiguration()
-            button.widthAnchor.constraint(equalToConstant: 50).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        }
+        for button in [modeButton, copyButton, restoreButton, undoButton] {
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         Self.setBandButton(copyButton, title: "コピー", symbol: "doc.on.doc", label: "コピー")
         Self.setBandButton(restoreButton, title: "原文", symbol: "waveform", label: "認識結果に戻す")
@@ -155,15 +182,17 @@ final class KeyboardView: UIView {
         copyButton.isHidden = true
         restoreButton.isHidden = true
 
-        let bandRow = UIStackView(arrangedSubviews: [textArea, copyButton, restoreButton, undoButton])
-        bandRow.spacing = 6
-        bandRow.alignment = .center
-        bandRow.isLayoutMarginsRelativeArrangement = true
-        bandRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 8)
+        let buttonRow = UIStackView(arrangedSubviews: [modeButton, UIView(), copyButton, restoreButton, undoButton])
+        buttonRow.spacing = 6
+        buttonRow.alignment = .center
+        let bandContent = UIStackView(arrangedSubviews: [textArea, buttonRow])
+        bandContent.axis = .vertical
+        bandContent.isLayoutMarginsRelativeArrangement = true
+        bandContent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 8)
         let band = UIView()
         band.backgroundColor = Self.bandColor
         band.layer.cornerRadius = 10
-        pin(bandRow, to: band)
+        pin(bandContent, to: band)
 
         let micArea = UIView()
         for view in [micButton, recordingContent] {
@@ -206,7 +235,7 @@ final class KeyboardView: UIView {
         let stack = UIStackView(arrangedSubviews: [band, micArea, keyRow])
         stack.axis = .vertical
         NSLayoutConstraint.activate([
-            band.heightAnchor.constraint(equalToConstant: 76),
+            band.heightAnchor.constraint(equalToConstant: 104),
             keyRow.heightAnchor.constraint(equalToConstant: 44),
         ])
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -237,16 +266,15 @@ final class KeyboardView: UIView {
         button.accessibilityLabel = label
     }
 
-    /// アイコンの下に短い文字を置く
+    /// アイコンの右に短い文字を置く
     private static func bandButtonConfiguration() -> UIButton.Configuration {
         var configuration = UIButton.Configuration.gray()
-        configuration.imagePlacement = .top
-        configuration.imagePadding = 3
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15)
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
+        configuration.imagePadding = 4
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
-            attributes.font = .systemFont(ofSize: 11)
+            attributes.font = .systemFont(ofSize: 13)
             return attributes
         }
         configuration.baseForegroundColor = .label
