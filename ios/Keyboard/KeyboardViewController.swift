@@ -213,8 +213,9 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func switchFace(_ face: KeyboardFace) {
-        // 録音・整形の途中は、状態が見える声の面から動かさない
-        guard phase == .idle else { return }
+        guard canSwitchFace else { return }
+        // まだ何も聞き取れていない録音は、取りやめて切り替える（#189）
+        session.cancel()
         stopRepeating()
         finishComposition()
         // 数字の面は英字の続きを打つことがあるので、区切りにしない
@@ -224,6 +225,15 @@ final class KeyboardViewController: UIInputViewController {
         if face == .voice { composer.releaseConverter() }
         showFace(face)
         if ![.number, .symbol, .alphabetNumber].contains(face) { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+    }
+
+    /// 聞き取った文がある録音や整形の途中は、状態が見える声の面から動かさない
+    private var canSwitchFace: Bool {
+        switch phase {
+        case .idle: return true
+        case .opening, .recording: return session.heard.isEmpty
+        case .finalizing, .polishing: return false
+        }
     }
 
     private func perform(_ action: KeyAction) {
@@ -841,8 +851,8 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
         keyboardView.showMode(canPolish ? polishMode : nil, isEnabled: phase != .finalizing && phase != .polishing)
-        keyboardView.kanaButton.isEnabled = phase == .idle
-        keyboardView.alphabetButton.isEnabled = phase == .idle
+        keyboardView.kanaButton.isEnabled = canSwitchFace
+        keyboardView.alphabetButton.isEnabled = canSwitchFace
         let holding = phase == .idle && heldDraft != nil
         KeyboardView.setBandButton(keyboardView.undoButton, title: holding ? "破棄" : "取消",
                                    symbol: holding ? "trash" : "arrow.uturn.backward",
