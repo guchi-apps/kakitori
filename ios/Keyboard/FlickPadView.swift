@@ -578,6 +578,19 @@ final class FlickPadView: UIView {
         }
     }
 
+    /// 一覧を開く・閉じるボタンは、キーボードの角にあって押しにくいので、上端と右端の余白まで反応させる（#202）。
+    /// 下はすぐ削除キーなので、すき間の半分までにする
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let button = isExpanded ? closeButton : openButton
+        if !isHidden, isUserInteractionEnabled, alpha > 0.01, !button.isHidden {
+            let frame = button.convert(button.bounds, to: self)
+            let area = CGRect(x: frame.minX, y: bounds.minY,
+                              width: bounds.maxX - frame.minX, height: frame.maxY + 3 - bounds.minY)
+            if area.contains(point) { return button }
+        }
+        return super.hitTest(point, with: event)
+    }
+
     private func setExpanded(_ expanded: Bool) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
@@ -697,7 +710,8 @@ final class FlickPadView: UIView {
             openButton.topAnchor.constraint(equalTo: bar.topAnchor),
             openButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             openButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            openButton.widthAnchor.constraint(equalToConstant: 44),
+            // 閉じるボタンと同じ幅にして、押せる範囲を広げる（#202）
+            openButton.widthAnchor.constraint(equalTo: rightColumn.widthAnchor),
             separator.leadingAnchor.constraint(equalTo: openButton.leadingAnchor),
             separator.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
             separator.widthAnchor.constraint(equalToConstant: 1),
