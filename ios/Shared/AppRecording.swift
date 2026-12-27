@@ -28,6 +28,11 @@ enum AppRecording {
 
     private static let heartbeatKey = "appRecordingHeartbeat"
     private static let requestKey = "appRecordingRequest"
+    private static let requestedAtKey = "appRecordingRequestedAt"
+    private static let stopKey = "appRecordingStop"
+
+    /// 開始を依頼してから、キーボードが応答を待つ長さ。これを過ぎた依頼は無効
+    static let responseLimit: TimeInterval = 3
 
     // MARK: - 本体アプリが待機しているか
 
@@ -40,11 +45,39 @@ enum AppRecording {
 
     static func stopBeating() { AppGroup.defaults?.removeObject(forKey: heartbeatKey) }
 
-    // MARK: - 開始の依頼
+    // MARK: - 開始と停止の依頼
+    // Darwin Notification は中身も送り元も持たないので、どの録音への合図かは App Group の番号で決める
 
-    static var requestedID: UUID? {
-        get { AppGroup.defaults?.string(forKey: requestKey).flatMap(UUID.init) }
-        set { AppGroup.defaults?.set(newValue?.uuidString, forKey: requestKey) }
+    static func requestStart(_ id: UUID) {
+        AppGroup.defaults?.set(id.uuidString, forKey: requestKey)
+        AppGroup.defaults?.set(Date(), forKey: requestedAtKey)
+        Signal.start.post()
+    }
+
+    /// 本体アプリが開始の依頼を受け取る。受け取った依頼は消すので、合図だけがもう一度届いても録音は始まらない
+    static func takeStartRequest() -> UUID? {
+        defer { removeStartRequest() }
+        guard let date = AppGroup.defaults?.object(forKey: requestedAtKey) as? Date,
+              abs(date.timeIntervalSinceNow) < responseLimit else { return nil }
+        return AppGroup.defaults?.string(forKey: requestKey).flatMap(UUID.init)
+    }
+
+    static func requestStop(_ id: UUID) {
+        AppGroup.defaults?.set(id.uuidString, forKey: stopKey)
+        Signal.stop.post()
+    }
+
+    static var stopID: UUID? { AppGroup.defaults?.string(forKey: stopKey).flatMap(UUID.init) }
+
+    /// この録音はもう追わない。まだ始まっていなければ依頼を取り下げ、始まっていれば止める
+    static func cancel(_ id: UUID) {
+        if AppGroup.defaults?.string(forKey: requestKey) == id.uuidString { removeStartRequest() }
+        requestStop(id)
+    }
+
+    private static func removeStartRequest() {
+        AppGroup.defaults?.removeObject(forKey: requestKey)
+        AppGroup.defaults?.removeObject(forKey: requestedAtKey)
     }
 
     // MARK: - 状態（認識結果を含むので、バックアップ対象外のファイルに置き、受け取ったら消す）

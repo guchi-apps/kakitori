@@ -41,7 +41,8 @@ final class PiPController: NSObject {
 
     func start() {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            return SharedLog.add("pip", "この端末は PiP 非対応")
+            SharedLog.add("pip", "この端末は PiP 非対応")
+            return AppRecorder.shared.pictureInPictureFailed("この端末は小窓に対応していないため、待機できません")
         }
         let source: AVPictureInPictureController.ContentSource
         switch kind {
@@ -182,6 +183,12 @@ extension PiPController: AVPictureInPictureControllerDelegate {
     ) {
         let ns = error as NSError
         SharedLog.add("pip", "PiP 開始失敗: \(ns.domain) \(ns.code)")
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard PiPController.shared.controller === controller, !controller.isPictureInPictureActive else { return }
+                AppRecorder.shared.pictureInPictureFailed("小窓を出せないため、待機を終えました")
+            }
+        }
     }
 
     /// 利用者が小窓を閉じたら、待機も終える。アプリを前面に戻すと iOS が小窓を閉じるので、そのときは続ける
