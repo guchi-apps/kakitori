@@ -292,8 +292,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func typeKana(_ character: String) {
-        // 読みが無いときの句読点や括弧は、変換せずにそのまま入れる
-        if composer.isEmpty, "、。？！…「」".contains(character) { return type(character) }
+        // 句読点や括弧も、標準のキーボードと同じく入力中にして「確定」で決める。すぐ入れると、確定のつもりの打鍵が改行になる（#205）
         forgetLastInserted()
         if composer.selected != nil { confirmComposition() }
         composingDocument = textDocumentProxy.documentIdentifier
