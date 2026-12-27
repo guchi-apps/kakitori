@@ -16,6 +16,13 @@ struct SettingsView: View {
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
 
+            SectionTitle("かな入力")
+            CardRow(title: "ライブ変換", divider: false) {
+                Toggle("", isOn: $state.liveConversionEnabled).labelsHidden().tint(Theme.accent)
+            }
+            .card(padding: 2)
+            SectionNote("打っている途中から漢字に変換して出し、長く打つと前の文節から自動で確定します。変換は端末内だけで行います")
+
             SectionTitle("移動中も録音")
             NavigationLink {
                 AppRecordingView()

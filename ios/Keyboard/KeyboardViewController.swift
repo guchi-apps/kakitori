@@ -126,6 +126,7 @@ final class KeyboardViewController: UIInputViewController {
         appearedAt = Date()
         session.claim(self, hostView: inputView)
         talkMode = TalkMode.current
+        composer.isLive = LiveConversionSetting.isEnabled
         notice = nil
         updateCanPolish()
         session.syncAppRecording()
@@ -301,25 +302,32 @@ final class KeyboardViewController: UIInputViewController {
             composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
             composingIsTest = TestTyping.isActive
         }
-        composer.append(character)
+        if let committed = composer.append(character) { insertCommitted(committed) }
         showComposition()
+    }
+
+    /// 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
+    /// すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
+    private func insertCommitted(_ text: String) {
+        textDocumentProxy.insertText(text)
+        recordTypedWords(text, isTest: composingIsTest)
     }
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
     private func selectCandidate(_ index: Int) {
         stopDeletingAll()
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
-        let text = composer.commit(composer.candidates[index])
-        // 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
-        // すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
-        textDocumentProxy.insertText(text)
-        recordTypedWords(text, isTest: composingIsTest)
+        insertCommitted(composer.commit(composer.candidates[index]))
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
-    /// 「確定」。候補を選んでいればそれを、いなければ読みのまま入れる
+    /// 「確定」。候補を選んでいればそれを、いなければ下線に出ているまま（ライブ変換の表記か読み）を入れる
     private func confirmComposition() {
         if let selected = composer.selected { return selectCandidate(selected) }
+        if let live = composer.liveCandidate {
+            insertCommitted(composer.commit(live))
+            return renderCandidates()
+        }
         finishComposition()
     }
 
