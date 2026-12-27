@@ -9,21 +9,27 @@ struct DictionaryWord: Codable, Identifiable, Hashable {
     var aliases: [String] = []
 }
 
-/// よく使う単語の登録。本体アプリが書き、キーボードが読む。
+/// よく使う単語の登録。履歴から自動で登録した語（`autoWords`）と、自分で登録・編集した語（`words`）を持つ。
+/// `words` と `dismissed` は本体アプリだけが書く。`autoWords` は履歴から求め直せる一覧で、キーボードと本体アプリが書く。
 ///
 /// 端末の認識（SpeechTranscriber）は単語の一覧を受け付けないため、確定した認識結果を後から直す。
 /// 単語は個人的な内容を含みうるので、ログには書かない。
 enum WordDictionary {
+    /// 自分で登録した語と自動で登録した語の合計の上限
     static let limit = 100
+    /// 自動で登録する語の上限。整形のたびに一覧を送るので、増えすぎないようにする
+    private static let autoLimit = 50
     /// 短い表記は無関係な語の一部まで置き換えるので、この長さ未満の聞き取られ方は使わない
     static let minimumAliasLength = 2
-    /// 履歴に出た回数と手で打った回数の合計がこれ以上の語を候補にする
+    /// 履歴に出た回数がこれ以上の語を自動で登録し、手で打った回数との合計がこれ以上の語を候補にする
     private static let candidateThreshold = 3
     private static let candidateLimit = 10
 
     private static let wordsKey = "dictionaryWords"
     private static let dismissedKey = "dictionaryDismissed"
+    private static let autoWordsKey = "dictionaryAutoWords"
 
+    /// 自分で登録・編集した語
     static var words: [DictionaryWord] {
         get {
             guard let data = AppGroup.defaults?.data(forKey: wordsKey) else { return [] }
@@ -35,10 +41,34 @@ enum WordDictionary {
         }
     }
 
-    /// 「出さない」にした候補
+    /// 単語帳から消した語と「出さない」にした候補。自動では登録せず、候補にも出さない
     static var dismissed: [String] {
         get { AppGroup.defaults?.stringArray(forKey: dismissedKey) ?? [] }
         set { AppGroup.defaults?.set(newValue, forKey: dismissedKey) }
+    }
+
+    /// 自動で登録した語（よく使う順）。
+    /// キーボードと本体アプリの書き込みが重なっても消した語が戻らないよう、読むときにも除く
+    static var autoWords: [String] {
+        let known = knownWords(words, dismissed: dismissed)
+        return (AppGroup.defaults?.stringArray(forKey: autoWordsKey) ?? [])
+            .filter { !known.contains($0.lowercased()) }
+    }
+
+    /// 整形の指示に渡す語。`apply` には渡さない（聞き取られ方の無い長い語が、短い語の置き換えを止めてしまうため）
+    static var allWords: [DictionaryWord] {
+        words + autoWords.map { DictionaryWord(word: $0) }
+    }
+
+    // MARK: - 自動の登録
+
+    /// 履歴の文に何度も出る語で、自動の登録を作り直す。履歴から消えた語や使わなくなった語は外れる
+    static func refreshAutoWords(from texts: [String]) {
+        let words = words
+        let known = knownWords(words, dismissed: dismissed)
+        let room = max(0, min(autoLimit, limit - words.count))
+        let found = frequent(counts(in: texts), excluding: known).prefix(room)
+        AppGroup.defaults?.set(Array(found), forKey: autoWordsKey)
     }
 
     // MARK: - 置き換え
@@ -102,11 +132,23 @@ enum WordDictionary {
     private static let candidatePattern = try! NSRegularExpression(
         pattern: "[ァ-ヴ][ァ-ヴー]{2,}|[A-Za-z][A-Za-z0-9+#.-]*[A-Za-z0-9+#]")
 
-    /// 入力した文に何度も出る語と手で何度も打った語（`typed`）のうち、まだ登録も「出さない」もしていないもの。多い順
+    /// 手で打った語（`typed`）のうち、何度も使っていて、まだ登録も「出さない」もしていないもの。多い順。
+    ///
+    /// 登録した語は整形のときに外部へ送る。手で打った語は送らない約束なので、自動では登録せず候補にとどめる
     static func candidates(from texts: [String], typed: [String: Int], words: [DictionaryWord],
-                           dismissed: [String]) -> [String] {
-        let known = Set((words.flatMap { [$0.word] + $0.aliases } + dismissed).map { $0.lowercased() })
-        var counts = typed
+                           autoWords: [String], dismissed: [String]) -> [String] {
+        let known = knownWords(words, dismissed: dismissed + autoWords)
+        let counts = counts(in: texts).merging(typed, uniquingKeysWith: +).filter { typed[$0.key] != nil }
+        return Array(frequent(counts, excluding: known).prefix(candidateLimit))
+    }
+
+    /// 登録・削除の済んだ語（小文字にそろえる）
+    private static func knownWords(_ words: [DictionaryWord], dismissed: [String]) -> Set<String> {
+        Set((words.flatMap { [$0.word] + $0.aliases } + dismissed).map { $0.lowercased() })
+    }
+
+    private static func counts(in texts: [String]) -> [String: Int] {
+        var counts: [String: Int] = [:]
         for text in texts {
             let range = NSRange(text.startIndex..., in: text)
             for match in candidatePattern.matches(in: text, range: range) {
@@ -115,9 +157,15 @@ enum WordDictionary {
             }
         }
         return counts
-            .filter { $0.value >= candidateThreshold && !known.contains($0.key.lowercased()) }
+    }
+
+    /// 何度も出る語を多い順に返す。大文字・小文字だけが違う語は、多いほうだけにする
+    private static func frequent(_ counts: [String: Int], excluding known: Set<String>) -> [String] {
+        var seen = known
+        return counts
+            .filter { $0.value >= candidateThreshold }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .prefix(candidateLimit)
             .map(\.key)
+            .filter { seen.insert($0.lowercased()).inserted }
     }
 }
