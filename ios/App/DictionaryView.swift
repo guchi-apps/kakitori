@@ -1,15 +1,35 @@
 import SwiftUI
 
-/// 単語帳。履歴によく出る単語は自動で登録し、間違っているものを消してもらう。キーボードが認識結果を直すのに使う
+/// 単語帳。キーボードだけで使う登録（読み→文字）と、認識結果を直すのに使う単語を持つ。
+/// 履歴によく出る単語は自動で登録し、間違っているものを消してもらう
 struct DictionaryView: View {
     @Environment(AppState.self) private var state
     /// 追加・編集している単語
     @State private var editing: DictionaryWord?
+    /// 追加・編集しているキーボードの登録
+    @State private var editingEntry: KeyboardEntry?
 
     private var isFull: Bool { state.words.count >= WordDictionary.limit }
 
     var body: some View {
         List {
+            Section {
+                ForEach(state.keyboardEntries) { entry in
+                    Button { editingEntry = entry } label: { rowLabel(entry.text, reading: entry.reading) }
+                        .buttonStyle(.plain)
+                        .swipeActions {
+                            Button("削除", role: .destructive) { state.deleteKeyboardEntry(entry) }
+                        }
+                }
+                Button("登録を追加") { editingEntry = KeyboardEntry(reading: "", text: "") }
+                    .disabled(state.keyboardEntries.count >= WordDictionary.keyboardEntryLimit)
+            } header: {
+                Text("キーボードの登録（\(state.keyboardEntries.count)/\(WordDictionary.keyboardEntryLimit)）")
+            } footer: {
+                Text("中黒やメールアドレスなど、よく打つ文字を登録します。かなキーボードで読みを打つと、候補の先頭に出ます。この一覧は iPhone の中だけで使い、外部へは送りません。音声入力の置き換えにも使いません。")
+            }
+            .listRowBackground(Theme.card)
+
             Section {
                 ForEach(state.autoWords, id: \.self) { word in
                     HStack(spacing: 8) {
@@ -34,7 +54,9 @@ struct DictionaryView: View {
 
             Section {
                 ForEach(state.words) { entry in
-                    Button { editing = entry } label: { rowLabel(entry.word, aliases: entry.aliases) }
+                    Button { editing = entry } label: {
+                        rowLabel(entry.word, reading: entry.reading, aliases: entry.aliases)
+                    }
                         .buttonStyle(.plain)
                         .swipeActions {
                             Button("削除", role: .destructive) { state.deleteWord(entry) }
@@ -93,18 +115,24 @@ struct DictionaryView: View {
 
             Section {
             } footer: {
-                Text("次の音声入力から反映します。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは自動で登録した単語も含めた一覧を Anthropic の API へ送ります。")
+                Text("単語は次の音声入力から反映します。読みを付けた単語は、かなキーボードの候補にも出ます。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは自動で登録した単語も含めた一覧を Anthropic の API へ送ります。")
             }
         }
         .tint(Theme.tint)
         .themedSubpage("単語帳")
         .onAppear { state.refreshDictionary() }
         .sheet(item: $editing) { WordEditor(original: $0) }
+        .sheet(item: $editingEntry) { KeyboardEntryEditor(original: $0) }
     }
 
-    private func rowLabel(_ word: String, aliases: [String] = []) -> some View {
+    private func rowLabel(_ word: String, reading: String? = nil, aliases: [String] = []) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(word).foregroundStyle(Theme.ink)
+            if let reading {
+                Text("読み: \(reading)")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+            }
             if !aliases.isEmpty {
                 Text("聞き取られ方: \(aliases.joined(separator: "、"))")
                     .font(.footnote)
@@ -123,11 +151,13 @@ private struct WordEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var word: String
     @State private var aliases: String
+    @State private var reading: String
 
     init(original: DictionaryWord) {
         self.original = original
         _word = State(initialValue: original.word)
         _aliases = State(initialValue: original.aliases.joined(separator: "、"))
+        _reading = State(initialValue: original.reading ?? "")
     }
 
     var body: some View {
@@ -142,6 +172,8 @@ private struct WordEditor: View {
                     }
                 }
                 .listRowBackground(Theme.card)
+                ReadingSection(reading: $reading,
+                               note: "任意。書くと、かなキーボードでこの読みを打ったときにも候補に出ます。")
                 Section {
                     TextField("任意", text: $aliases)
                         .textInputAutocapitalization(.never)
@@ -161,13 +193,16 @@ private struct WordEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") { save() }
-                        .disabled(trimmedWord.isEmpty || isDuplicate)
+                        .disabled(trimmedWord.isEmpty || isDuplicate
+                                  || !WordDictionary.isTypableReading(normalizedReading))
                 }
             }
         }
     }
 
     private var trimmedWord: String { word.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var normalizedReading: String { WordDictionary.normalizedReading(reading) }
 
     private var isDuplicate: Bool {
         state.words.contains { $0.id != original.id && $0.word == trimmedWord }
@@ -178,8 +213,90 @@ private struct WordEditor: View {
             .split(whereSeparator: { "、,，\n".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count >= WordDictionary.minimumAliasLength && $0 != trimmedWord }
-        state.saveWord(DictionaryWord(id: original.id, word: trimmedWord, aliases: list),
+        state.saveWord(DictionaryWord(id: original.id, word: trimmedWord, aliases: list,
+                                      reading: normalizedReading.isEmpty ? nil : normalizedReading),
                        replacing: original.word)
+        dismiss()
+    }
+}
+
+/// 読みの入力欄。かなキーボードで打てない読みは理由を出す
+private struct ReadingSection: View {
+    @Binding var reading: String
+    let note: String
+
+    var body: some View {
+        Section {
+            TextField("ひらがな", text: $reading)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !WordDictionary.isTypableReading(WordDictionary.normalizedReading(reading)) {
+                Text("読みは、ひらがなか記号で書いてください").foregroundStyle(Theme.danger)
+            }
+        } header: {
+            Text("読み")
+        } footer: {
+            Text(note)
+        }
+        .listRowBackground(Theme.card)
+    }
+}
+
+private struct KeyboardEntryEditor: View {
+    let original: KeyboardEntry
+
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var reading: String
+
+    init(original: KeyboardEntry) {
+        self.original = original
+        _text = State(initialValue: original.text)
+        _reading = State(initialValue: original.reading)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("入力する文字") {
+                    TextField("例: • やメールアドレス", text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if isDuplicate {
+                        Text("この読みと文字は登録済みです").foregroundStyle(Theme.danger)
+                    }
+                }
+                .listRowBackground(Theme.card)
+                ReadingSection(reading: $reading, note: "かなキーボードでこの読みを打つと、候補に出ます。")
+            }
+            .tint(Theme.tint)
+            .themedSubpage(original.text.isEmpty ? "登録を追加" : "登録を編集")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { save() }
+                        .disabled(trimmedText.isEmpty || normalizedReading.isEmpty || isDuplicate
+                                  || !WordDictionary.isTypableReading(normalizedReading))
+                }
+            }
+        }
+    }
+
+    private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var normalizedReading: String { WordDictionary.normalizedReading(reading) }
+
+    private var isDuplicate: Bool {
+        state.keyboardEntries.contains {
+            $0.id != original.id && $0.text == trimmedText && $0.reading == normalizedReading
+        }
+    }
+
+    private func save() {
+        state.saveKeyboardEntry(KeyboardEntry(id: original.id, reading: normalizedReading, text: trimmedText))
         dismiss()
     }
 }

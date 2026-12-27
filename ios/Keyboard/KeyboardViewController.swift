@@ -338,11 +338,13 @@ final class KeyboardViewController: UIInputViewController {
     private func selectCandidate(_ index: Int) {
         stopDeletingAll()
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
-        let text = composer.commit(composer.candidates[index])
+        let candidate = composer.candidates[index]
+        let text = composer.commit(candidate)
         // 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
         // すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
         textDocumentProxy.insertText(text)
-        recordTypedWords(text, isTest: composingIsTest)
+        // 単語帳に登録した文字（メールアドレスなど）は、打った語の候補に数えない
+        if candidate.converted != nil { recordTypedWords(text, isTest: composingIsTest) }
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 

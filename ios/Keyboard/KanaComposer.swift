@@ -1,16 +1,25 @@
 import Foundation
 import KanaKanjiConverterModuleWithDefaultDictionary
 
+/// 変換候補の 1 つ
+struct KanaCandidate {
+    let text: String
+    /// 変換の結果。単語帳に登録した文字（読み全体を置き換える）は nil
+    let converted: Candidate?
+}
+
 /// 入力中の読みと変換候補。入力欄への反映は `KeyboardViewController` が行う。
 /// 変換は端末内だけで行い、学習はしない（打った文をどこにも残さない）
 @MainActor
 final class KanaComposer {
     private var composing = ComposingText()
-    private(set) var candidates: [Candidate] = []
+    private(set) var candidates: [KanaCandidate] = []
     /// 「次候補」で選んでいる候補
     private(set) var selected: Int?
     /// 辞書を読み込むとメモリを使うので、かなを最初に打つまで作らない
     private var converter: KanaKanjiConverter?
+    /// 単語帳に登録した読みと文字。打ち始めるたびに読み直す（本体アプリでの変更を反映する）
+    private var registered: [String: [String]] = [:]
 
     var isEmpty: Bool { composing.isEmpty }
     var reading: String { composing.convertTarget }
@@ -19,17 +28,20 @@ final class KanaComposer {
     var display: String {
         guard let selected, candidates.indices.contains(selected) else { return reading }
         let candidate = candidates[selected]
-        return candidate.text + remainder(after: candidate).convertTarget
+        guard let converted = candidate.converted else { return candidate.text }
+        return candidate.text + remainder(after: converted).convertTarget
     }
 
     func append(_ text: String) {
+        if composing.isEmpty { registered = WordDictionary.textsByReading() }
         composing.insertAtCursorPosition(text, inputStyle: .direct)
         update()
     }
 
     func replaceLast(with text: String) {
         composing.deleteBackwardFromCursorPosition(count: 1)
-        append(text)
+        composing.insertAtCursorPosition(text, inputStyle: .direct)
+        update()
     }
 
     /// 候補を選んでいるときは読みに戻し、そうでなければ 1 文字消す
@@ -48,9 +60,13 @@ final class KanaComposer {
     }
 
     /// 候補を確定して、確定した文字列を返す。読みが余れば入力中のまま残す
-    func commit(_ candidate: Candidate) -> String {
-        converter?.setCompletedData(candidate)
-        composing = remainder(after: candidate)
+    func commit(_ candidate: KanaCandidate) -> String {
+        if let converted = candidate.converted {
+            converter?.setCompletedData(converted)
+            composing = remainder(after: converted)
+        } else {
+            composing = ComposingText()
+        }
         update()
         return candidate.text
     }
@@ -80,8 +96,10 @@ final class KanaComposer {
         let converter = self.converter ?? .withDefaultDictionary()
         self.converter = converter
         var seen = Set<String>()
-        candidates = converter.requestCandidates(composing, options: Self.options).mainResults
-            .filter { seen.insert($0.text).inserted }
+        let own = (registered[reading] ?? []).map { KanaCandidate(text: $0, converted: nil) }
+        let converted = converter.requestCandidates(composing, options: Self.options).mainResults
+            .map { KanaCandidate(text: $0.text, converted: $0) }
+        candidates = (own + converted).filter { seen.insert($0.text).inserted }
     }
 
     private static let options: ConvertRequestOptions = {

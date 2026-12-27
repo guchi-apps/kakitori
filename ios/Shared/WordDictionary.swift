@@ -7,10 +7,19 @@ struct DictionaryWord: Codable, Identifiable, Hashable {
     var word: String
     /// 聞き取られ方。認識結果にこの表記が出たら `word` に置き換える
     var aliases: [String] = []
+    /// かなキーボードでこの読みを打つと候補に出す。保存済みの単語には無いので省略できる
+    var reading: String?
+}
+
+/// キーボードだけで使う登録（中黒やメールアドレスなど）。音声の置き換えにも整形にも使わず、外部へ送らない
+struct KeyboardEntry: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var reading: String
+    var text: String
 }
 
 /// よく使う単語の登録。履歴から自動で登録した語（`autoWords`）と、自分で登録・編集した語（`words`）を持つ。
-/// `words` と `dismissed` は本体アプリだけが書く。`autoWords` は履歴から求め直せる一覧で、キーボードと本体アプリが書く。
+/// `words`・`keyboardEntries`・`dismissed` は本体アプリだけが書く。`autoWords` は履歴から求め直せる一覧で、キーボードと本体アプリが書く。
 ///
 /// 端末の認識（SpeechTranscriber）は単語の一覧を受け付けないため、確定した認識結果を後から直す。
 /// 単語は個人的な内容を含みうるので、ログには書かない。
@@ -25,7 +34,10 @@ enum WordDictionary {
     private static let candidateThreshold = 3
     private static let candidateLimit = 10
 
+    static let keyboardEntryLimit = 100
+
     private static let wordsKey = "dictionaryWords"
+    private static let keyboardEntriesKey = "keyboardEntries"
     private static let dismissedKey = "dictionaryDismissed"
     private static let autoWordsKey = "dictionaryAutoWords"
 
@@ -38,6 +50,18 @@ enum WordDictionary {
         set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             AppGroup.defaults?.set(data, forKey: wordsKey)
+        }
+    }
+
+    /// キーボードだけで使う登録
+    static var keyboardEntries: [KeyboardEntry] {
+        get {
+            guard let data = AppGroup.defaults?.data(forKey: keyboardEntriesKey) else { return [] }
+            return (try? JSONDecoder().decode([KeyboardEntry].self, from: data)) ?? []
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            AppGroup.defaults?.set(data, forKey: keyboardEntriesKey)
         }
     }
 
@@ -58,6 +82,33 @@ enum WordDictionary {
     /// 整形の指示に渡す語。`apply` には渡さない（聞き取られ方の無い長い語が、短い語の置き換えを止めてしまうため）
     static var allWords: [DictionaryWord] {
         words + autoWords.map { DictionaryWord(word: $0) }
+    }
+
+    // MARK: - 読み
+
+    /// 前後の空白を除き、カタカナはひらがなにそろえる
+    static func normalizedReading(_ reading: String) -> String {
+        let trimmed = reading.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.applyingTransform(.hiraganaToKatakana, reverse: true) ?? trimmed
+    }
+
+    /// かなキーボードで打てる読みか（ひらがな・長音・記号。漢字・英数字・空白は打てない）
+    static func isTypableReading(_ reading: String) -> Bool {
+        reading.allSatisfy { character in
+            if character == "ー" || ("ぁ"..."ゖ").contains(character) { return true }
+            return !(character.isLetter || character.isNumber || character.isWhitespace)
+        }
+    }
+
+    /// 読みごとの、候補に出す文字。キーボードだけの登録を先に、次に読みを付けた単語を並べる
+    static func textsByReading() -> [String: [String]] {
+        let pairs = keyboardEntries.map { ($0.reading, $0.text) }
+            + words.compactMap { entry in entry.reading.map { ($0, entry.word) } }
+        var result: [String: [String]] = [:]
+        for (reading, text) in pairs where result[reading]?.contains(text) != true {
+            result[reading, default: []].append(text)
+        }
+        return result
     }
 
     // MARK: - 自動の登録
