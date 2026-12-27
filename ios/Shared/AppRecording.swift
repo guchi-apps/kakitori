@@ -5,7 +5,8 @@ import Foundation
 /// 本体アプリが待機している間だけ、キーボードはこの方式を使う
 enum AppRecording {
     enum Signal: String {
-        case start, stop
+        /// `update` は本体アプリからキーボードへ、状態を書いたことを知らせる
+        case start, stop, update
         var name: CFString { "com.guchi.kakitori.apprecording.\(rawValue)" as CFString }
 
         func post() {

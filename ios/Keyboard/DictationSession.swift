@@ -112,6 +112,14 @@ final class DictationSession {
         commonFormat: .pcmFormatInt16, sampleRate: WebAudioCapture.sampleRate, channels: 1, interleaved: true)!
 
     private init() {
+        // 本体アプリが状態を書いたら、タイマーを待たずに読む（波と文字が遅れないように）
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), nil,
+            { _, _, _, _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { DictationSession.shared.pollRemote() } }
+            },
+            AppRecording.Signal.update.name, nil, .deliverImmediately)
+
         webCapture.onReady = { [weak self] in
             SharedLog.add("web", "WebView 準備完了")
             self?.owner?.dictationChanged()

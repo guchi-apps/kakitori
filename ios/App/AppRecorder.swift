@@ -184,7 +184,7 @@ final class AppRecorder {
                                  recorder.heardSamples += data.count / 2
                                  recorder.peakLevel = max(recorder.peakLevel, level)
                                  recorder.state?.level = level
-                                 if Date().timeIntervalSince(recorder.savedAt) > 0.08 { recorder.publish() }
+                                 if Date().timeIntervalSince(recorder.savedAt) > 0.04 { recorder.publish() }
                              })
             try engine.start()
             microphone = engine
@@ -264,6 +264,7 @@ final class AppRecorder {
         guard let state else { return }
         savedAt = Date()
         AppRecording.save(state)
+        AppRecording.Signal.update.post()
     }
 
     /// オーディオのスレッドで 16 kHz の Int16 にして、main へ渡す
