@@ -11,10 +11,10 @@ final class PiPController: NSObject {
     enum Kind: String, CaseIterable, Identifiable {
         /// 動画の再生として出す。PoC で実機の成功を確かめた方式。小窓は画面の端へ寄せて隠せる
         case video
-        /// ビデオ通話として、ほぼ高さの無い小窓を出す。実機では未確認
+        /// ビデオ通話として、ほぼ高さの無い小窓を出す。実機で録音でき、小窓が見えないことを確認した。標準
         case call
         var id: String { rawValue }
-        var label: String { self == .video ? "動画" : "通話（目立たない）" }
+        var label: String { self == .video ? "動画" : "通話（小窓が見えない）" }
     }
 
     /// 小窓の元になるビュー。画面に載っていないと始められない
@@ -26,7 +26,7 @@ final class PiPController: NSObject {
 
     var isActive: Bool { controller?.isPictureInPictureActive ?? false }
 
-    var kind = Kind(rawValue: UserDefaults.standard.string(forKey: "pipKind") ?? "") ?? .video {
+    var kind = Kind(rawValue: UserDefaults.standard.string(forKey: "pipKind") ?? "") ?? .call {
         didSet { UserDefaults.standard.set(kind.rawValue, forKey: "pipKind") }
     }
 

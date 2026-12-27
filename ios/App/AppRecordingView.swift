@@ -23,7 +23,7 @@ struct AppRecordingView: View {
                 }
                 PiPSourceView().frame(height: 90).clipShape(.rect(cornerRadius: 8))
             } footer: {
-                Text("待機を始めてから別のアプリへ移り、kakitori キーボードで話します。待機中は、別のアプリや入力欄へ移っても録音が続きます。小窓は画面の端へ寄せて隠せます。閉じると待機も終わります。")
+                Text("待機を始めてから別のアプリへ移り、kakitori キーボードで話します。待機中は、別のアプリや入力欄へ移っても録音が続きます。「動画」の小窓は画面の端へ寄せて隠せます。閉じると待機も終わります。")
             }
             .listRowBackground(Theme.card)
         }
