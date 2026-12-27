@@ -274,6 +274,10 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         backgroundColor = grid ? KeyboardView.keyColor : .clear
         layer.cornerRadius = grid ? 8 : 0
         showsHorizontalScrollIndicator = false
+        // iOS 26 がスクロールする部品の端にかけるぼかしは、背の低い帯だと候補の文字を覆って読めなくする（#181）
+        for effect in [topEdgeEffect, leftEdgeEffect, bottomEdgeEffect, rightEdgeEffect] {
+            effect.isHidden = true
+        }
         rows.itemWidth = { [weak self] in self?.width(at: $0) ?? 0 }
         register(Cell.self, forCellWithReuseIdentifier: Cell.identifier)
         dataSource = self
