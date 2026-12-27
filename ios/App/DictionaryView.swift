@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 単語帳。よく使う単語を登録すると、キーボードが認識結果を直すのに使う
+/// 単語帳。履歴によく出る単語は自動で登録し、間違っているものを消してもらう。キーボードが認識結果を直すのに使う
 struct DictionaryView: View {
     @Environment(AppState.self) private var state
     /// 追加・編集している単語
@@ -11,36 +11,45 @@ struct DictionaryView: View {
     var body: some View {
         List {
             Section {
+                ForEach(state.autoWords, id: \.self) { word in
+                    HStack(spacing: 8) {
+                        Button { editing = DictionaryWord(word: word) } label: { rowLabel(word) }
+                            .buttonStyle(.plain)
+                            .disabled(isFull)
+                            .accessibilityHint("編集します")
+                        Button("削除") { state.dismissWord(word) }
+                            .buttonStyle(AccentButtonStyle(prominent: false))
+                            .accessibilityLabel("\(word)を削除")
+                    }
+                }
+                if state.autoWords.isEmpty {
+                    Text("まだありません").foregroundStyle(Theme.subtext)
+                }
+            } header: {
+                Text("自動で登録した単語（\(state.autoWords.count)）")
+            } footer: {
+                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の語です。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。")
+            }
+            .listRowBackground(Theme.card)
+
+            Section {
                 ForEach(state.words) { entry in
-                    Button {
-                        editing = entry
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.word).foregroundStyle(Theme.ink)
-                            if !entry.aliases.isEmpty {
-                                Text("聞き取られ方: \(entry.aliases.joined(separator: "、"))")
-                                    .font(.footnote)
-                                    .foregroundStyle(Theme.subtext)
-                            }
+                    Button { editing = entry } label: { rowLabel(entry.word, aliases: entry.aliases) }
+                        .buttonStyle(.plain)
+                        .swipeActions {
+                            Button("削除", role: .destructive) { state.deleteWord(entry) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions {
-                        Button("削除", role: .destructive) { state.deleteWord(entry) }
-                    }
                 }
                 Button("単語を追加") { editing = DictionaryWord(word: "") }
                     .disabled(isFull)
             } header: {
-                Text("単語（\(state.words.count)/\(WordDictionary.limit)）")
+                Text("自分で登録した単語（\(state.words.count)/\(WordDictionary.limit)）")
             } footer: {
-                Text("次の音声入力から反映します。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは単語の一覧も Anthropic の API へ送ります。")
+                Text("自動で登録した単語を編集すると、こちらに移ります。")
             }
             .listRowBackground(Theme.card)
 
-            if !state.candidates.isEmpty || !state.dismissedWords.isEmpty {
+            if !state.candidates.isEmpty {
                 Section {
                     ForEach(state.candidates, id: \.self) { word in
                         HStack(spacing: 8) {
@@ -50,26 +59,60 @@ struct DictionaryView: View {
                                 .buttonStyle(AccentButtonStyle())
                                 .disabled(isFull)
                                 .accessibilityLabel("\(word)を登録")
-                            Button("出さない") { state.dismissCandidate(word) }
+                            Button("出さない") { state.dismissWord(word) }
                                 .buttonStyle(AccentButtonStyle(prominent: false))
                                 .accessibilityLabel("\(word)を候補に出さない")
                         }
                     }
-                    if !state.dismissedWords.isEmpty {
-                        Button("「出さない」にした\(state.dismissedWords.count)語を戻す") { state.restoreCandidates() }
-                    }
                 } header: {
-                    Text("候補")
+                    Text("手で打った語の候補")
                 } footer: {
-                    Text("履歴に何度も出るカタカナ語と英字の語、手で何度も打った漢字・カタカナ・英字の語です。")
+                    Text("手で何度も打った語です。登録すると整形のときに外部へ送るため、自動では登録しません。")
                 }
                 .listRowBackground(Theme.card)
+            }
+
+            if !state.dismissedWords.isEmpty {
+                Section {
+                    DisclosureGroup("削除した単語（\(state.dismissedWords.count)）") {
+                        ForEach(state.dismissedWords, id: \.self) { word in
+                            HStack(spacing: 8) {
+                                Text(word).foregroundStyle(Theme.ink)
+                                Spacer(minLength: 8)
+                                Button("戻す") { state.restoreWord(word) }
+                                    .buttonStyle(AccentButtonStyle(prominent: false))
+                                    .accessibilityLabel("\(word)を戻す")
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("戻した単語は、何度も使っていれば自動の登録か候補にまた出ます。")
+                }
+                .listRowBackground(Theme.card)
+            }
+
+            Section {
+            } footer: {
+                Text("次の音声入力から反映します。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは自動で登録した単語も含めた一覧を Anthropic の API へ送ります。")
             }
         }
         .tint(Theme.tint)
         .themedSubpage("単語帳")
         .onAppear { state.refreshDictionary() }
         .sheet(item: $editing) { WordEditor(original: $0) }
+    }
+
+    private func rowLabel(_ word: String, aliases: [String] = []) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(word).foregroundStyle(Theme.ink)
+            if !aliases.isEmpty {
+                Text("聞き取られ方: \(aliases.joined(separator: "、"))")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.subtext)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
     }
 }
 
@@ -135,7 +178,8 @@ private struct WordEditor: View {
             .split(whereSeparator: { "、,，\n".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.count >= WordDictionary.minimumAliasLength && $0 != trimmedWord }
-        state.saveWord(DictionaryWord(id: original.id, word: trimmedWord, aliases: list))
+        state.saveWord(DictionaryWord(id: original.id, word: trimmedWord, aliases: list),
+                       replacing: original.word)
         dismiss()
     }
 }

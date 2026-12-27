@@ -1,0 +1,48 @@
+name: Claude Conflict Resolve
+
+# develop 向け PR が develop と競合したとき、Claude Code が解消する。
+# **本体は guchi-apps/issue-deck の reusable-claude-conflict-resolve.yml で、ここは薄い caller。**
+# `uses:` のタグと `prompts-ref` は必ず同じ値にする。
+#
+# トリガー:
+# - workflow_run（CI の requested / develop）: develop が進むたびに、競合した PR を拾う
+# - pull_request（develop 向けの opened / reopened）: 作った時点で競合しているものを拾う
+# - schedule（15分おき）: GitHub の競合判定が UNKNOWN のまま残った分を拾い直す
+# - workflow_dispatch: IssueDeck の画面の自動修正ボタン
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - requested
+    branches:
+      - develop
+  pull_request:
+    types:
+      - opened
+      - reopened
+    branches:
+      - develop
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "対象のIssue番号（未指定ならdevelop向けの全OPEN PRを走査する）"
+        required: false
+        type: string
+
+jobs:
+  conflict-resolve:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-conflict-resolve.yml@workflows/v61
+    with:
+      issue-number: ${{ inputs.issue_number }}
+      verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が要る）と `ios/scripts/*.sh` の `bash -n` を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
+      prompts-ref: workflows/v61
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write

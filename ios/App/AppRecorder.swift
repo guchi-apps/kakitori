@@ -21,6 +21,8 @@ final class AppRecorder {
 
     @ObservationIgnored private var keepAlive: AVAudioEngine?
     @ObservationIgnored private var microphone: AVAudioEngine?
+    /// この録音で、音声の経路が変わってマイクを開き直した回数
+    @ObservationIgnored private var reopenCount = 0
     @ObservationIgnored private var transcriber: Transcriber?
     @ObservationIgnored private var state: AppRecording.State?
     @ObservationIgnored private var heartbeat: Timer?
@@ -42,6 +44,16 @@ final class AppRecorder {
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
                 .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
             MainActor.assumeIsolated { self?.interrupted(began: type == .began) }
+        }
+        // イヤホンの抜き差しなどで経路が変わると、エンジンは止まる
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
+        ) { [weak self] note in
+            let changed = (note.object as? AVAudioEngine).map(ObjectIdentifier.init)
+            // 通知の中ではエンジンを作り直さない。経路が落ち着くのも少し待つ
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                MainActor.assumeIsolated { self?.configurationChanged(changed) }
+            }
         }
     }
 
@@ -91,8 +103,15 @@ final class AppRecorder {
         UserDefaults.standard.set(true, forKey: Self.autoKey)
         AppRecording.beat()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in AppRecording.beat() }
-        PiPController.shared.start()
         SharedLog.add("app", "待機を開始")
+        PiPController.shared.start()
+    }
+
+    /// 小窓が出ないとバックグラウンドでマイクを開けないので、待機をやめる。キーボードは自分で録音する方式に戻る
+    func pictureInPictureFailed(_ reason: String) {
+        guard isStandingBy else { return }
+        stopStandby()
+        message = reason
     }
 
     func stopStandby() {
@@ -142,11 +161,59 @@ final class AppRecorder {
         }
     }
 
+    private func configurationChanged(_ changed: ObjectIdentifier?) {
+        guard isStandingBy, let changed else { return }
+        if let engine = keepAlive, ObjectIdentifier(engine) == changed, !engine.isRunning {
+            SharedLog.add("app", "音声の経路が変わったため、待機の再生を作り直す")
+            do {
+                try startKeepAlive()
+            } catch {
+                stopStandby()
+                message = "音声の経路が変わり、待機を続けられませんでした"
+            }
+        } else if let engine = microphone, ObjectIdentifier(engine) == changed, !engine.isRunning,
+                  let transcriber {
+            SharedLog.add("app", "音声の経路が変わったため、マイクを開き直す")
+            engine.inputNode.removeTap(onBus: 0)
+            microphone = nil
+            do {
+                // 開き直しのたびに経路が変わる場合に、繰り返し続けない
+                reopenCount += 1
+                guard reopenCount <= 5 else { throw Transcriber.Failure.audioFormat }
+                try openMicrophone(for: transcriber)
+            } catch {
+                finish(text: state?.text ?? "", notice: "音声の経路が変わり、録音を続けられませんでした")
+            }
+        }
+    }
+
     // MARK: - 録音
 
+    private func openMicrophone(for transcriber: Transcriber) throws {
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let inputFormat = input.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0,
+              let converter = AVAudioConverter(from: inputFormat, to: format) else {
+            throw Transcriber.Failure.audioFormat
+        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat,
+                         block: Self.tap(converter: converter) { [weak transcriber] data, level in
+                             let recorder = AppRecorder.shared
+                             guard recorder.transcriber === transcriber else { return }
+                             transcriber?.append(data)
+                             recorder.heardSamples += data.count / 2
+                             recorder.peakLevel = max(recorder.peakLevel, level)
+                             recorder.state?.level = level
+                             if Date().timeIntervalSince(recorder.savedAt) > 0.04 { recorder.publish() }
+                         })
+        try engine.start()
+        microphone = engine
+    }
+
     func startRecording() {
-        guard isStandingBy, !isRecording, let id = AppRecording.requestedID else { return }
-        // 前の録音の確定を待っていたら、途中結果で締める
+        guard isStandingBy, let id = AppRecording.takeStartRequest() else { return }
+        // 前の録音が残っていたら（確定待ちや、キーボードが追えなくなったもの）、途中結果で締める
         if state != nil { finish(text: state?.text ?? "", notice: nil) }
         state = AppRecording.State(id: id, phase: .recording)
 
@@ -168,26 +235,9 @@ final class AppRecorder {
         self.transcriber = transcriber
         transcriber.start()
 
+        reopenCount = 0
         do {
-            let engine = AVAudioEngine()
-            let input = engine.inputNode
-            let inputFormat = input.outputFormat(forBus: 0)
-            guard inputFormat.sampleRate > 0,
-                  let converter = AVAudioConverter(from: inputFormat, to: format) else {
-                throw Transcriber.Failure.audioFormat
-            }
-            input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat,
-                             block: Self.tap(converter: converter) { [weak transcriber] data, level in
-                                 let recorder = AppRecorder.shared
-                                 guard recorder.transcriber === transcriber else { return }
-                                 transcriber?.append(data)
-                                 recorder.heardSamples += data.count / 2
-                                 recorder.peakLevel = max(recorder.peakLevel, level)
-                                 recorder.state?.level = level
-                                 if Date().timeIntervalSince(recorder.savedAt) > 0.04 { recorder.publish() }
-                             })
-            try engine.start()
-            microphone = engine
+            try openMicrophone(for: transcriber)
         } catch {
             let ns = error as NSError
             SharedLog.add("app", "マイクを開けない: \(ns.domain) \(ns.code)")
@@ -207,7 +257,7 @@ final class AppRecorder {
 
     /// キーボードの停止ボタン
     func stopRecording() {
-        guard isRecording, state?.id == AppRecording.requestedID else { return }
+        guard isRecording, state?.id == AppRecording.stopID else { return }
         finishRecording()
     }
 

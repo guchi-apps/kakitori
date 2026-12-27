@@ -183,7 +183,13 @@ enum TextPolisher {
             let text: String?
         }
 
+        struct Usage: Decodable {
+            let inputTokens: Int
+            let outputTokens: Int
+        }
+
         let content: [Block]
+        let usage: Usage?
         let stopReason: String?
     }
 
@@ -198,7 +204,7 @@ enum TextPolisher {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         let body: [String: Any] = [
-            "model": "claude-sonnet-5-6",
+            "model": AIModel.polish.id,
             // 思考は切れず、思考の分もここに含まれる。1024 では長い入力が途切れた（#110）
             "max_tokens": 4096,
             "output_config": ["effort": "low"],
@@ -220,6 +226,10 @@ enum TextPolisher {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let decoded = try? decoder.decode(Response.self, from: data) else { throw Failure.badResponse }
+        // 途中で切れた応答にも課金されるので、stop_reason を見る前に数える
+        if let usage = decoded.usage {
+            AIUsage.record(model: .polish, input: usage.inputTokens, output: usage.outputTokens)
+        }
         guard decoded.stopReason == "end_turn" else { throw Failure.stopped(decoded.stopReason ?? "none") }
         let text = decoded.content
             .filter { $0.type == "text" }

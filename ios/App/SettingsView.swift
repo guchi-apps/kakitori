@@ -30,12 +30,12 @@ struct SettingsView: View {
             NavigationLink {
                 DictionaryView()
             } label: {
-                CardRow(title: "よく使う単語", divider: false) { Text("\(state.words.count)語 ›") }
+                CardRow(title: "よく使う単語", divider: false) { Text("\(state.words.count + state.autoWords.count)語 ›") }
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .card(padding: 2)
-            SectionNote("固有名詞などを登録すると、音声入力の表記を直せます。整形がオフのときに直るのは、「聞き取られ方」を書いた単語だけです")
+            SectionNote("話して入力した文によく出る単語を自動で登録し、音声入力の表記を直すのに使います。間違っているものは削除してください。整形がオフのときに直るのは、「聞き取られ方」を書いた単語だけです")
 
             SectionTitle("整形（Claude API）")
             VStack(spacing: 0) {
@@ -51,7 +51,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字と単語帳の単語（音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {

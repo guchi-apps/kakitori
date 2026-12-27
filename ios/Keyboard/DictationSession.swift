@@ -157,8 +157,12 @@ final class DictationSession {
     /// 本体アプリの録音を画面に反映する。移った先のキーボードが別のプロセスでも、ここで引き継ぐ
     func syncAppRecording() {
         if remoteID != nil { return pollRemote() }
-        guard phase == .idle, let state = AppRecording.state,
-              let draft = DictationDraft.current, draft.id == state.id else { return }
+        guard phase == .idle, let state = AppRecording.state else { return }
+        guard let draft = DictationDraft.current, draft.id == state.id else {
+            // 文が破棄されたなど、受け取る先の無い録音は止める
+            if state.phase != .done { AppRecording.cancel(state.id) }
+            return
+        }
         guard state.phase == .done || AppRecording.isAvailable else {
             // 本体アプリが途中で終わった。聞き取れたところまでを持っておく
             DictationDraft.update(draft.id) { $0.raw += state.text }
@@ -189,7 +193,7 @@ final class DictationSession {
         // 別のキーボードが受け取り終えたか、破棄された
         guard DictationDraft.current?.id == id else { return finish(.ended(notice: nil)) }
         guard let state = AppRecording.state, state.id == id else {
-            if Date().timeIntervalSince(remoteRequestedAt) > 3 {
+            if Date().timeIntervalSince(remoteRequestedAt) > AppRecording.responseLimit {
                 keepsResult = true
                 endNotice = "本体アプリが応答しません。kakitori で待機を始め直してください"
                 commit(partialText)
@@ -314,6 +318,11 @@ final class DictationSession {
         offScreenDeadline = nil
         let previous = DictationDraft.current
         baseText = previous?.raw ?? ""
+        // 追えていなかった本体アプリの録音があれば、聞き取れたところまでを引き継いで止める
+        if let state = AppRecording.state, state.id == previous?.id {
+            baseText += state.text
+            AppRecording.cancel(state.id)
+        }
         // 続きは、話し始めたときの判定を引き継ぐ（#101）
         isTest = baseText.isEmpty ? TestTyping.isActive : previous?.isTest == true
         var draft = DictationDraft(raw: baseText, isTest: isTest)
@@ -331,9 +340,8 @@ final class DictationSession {
         if usesApp {
             SharedLog.add("web", "本体アプリで録音する")
             AppRecording.clear()
-            AppRecording.requestedID = draft.id
             adopt(draft)
-            AppRecording.Signal.start.post()
+            AppRecording.requestStart(draft.id)
             owner?.dictationChanged()
             return
         }
@@ -350,10 +358,18 @@ final class DictationSession {
         endCapture()
     }
 
+    /// まだ何も聞き取れていない録音を取りやめる（#189）。何も残さず、確定も待たない
+    func cancel() {
+        guard phase == .opening || phase == .recording, heard.isEmpty else { return }
+        SharedLog.add("web", "録音を取りやめる")
+        DictationDraft.remove(draftID)
+        finish(.ended(notice: nil))
+    }
+
     /// 録音を止める。開き直しを待っていてマイクが閉じているときも、止めたことにして先へ進む
     private func endCapture() {
-        if remoteID != nil {
-            AppRecording.Signal.stop.post()
+        if let remoteID {
+            AppRecording.requestStop(remoteID)
             phase = .finalizing
             owner?.dictationChanged()
         } else if webCapture.isCapturing {
@@ -612,6 +628,8 @@ final class DictationSession {
         transcriber = nil
         remoteTimer?.invalidate()
         remoteTimer = nil
+        // 応答が無い・引き継がれたなどで追うのをやめる録音が、本体アプリに残らないようにする
+        if let remoteID { AppRecording.cancel(remoteID) }
         remoteID = nil
         partialText = ""
         baseText = ""
