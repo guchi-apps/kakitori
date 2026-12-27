@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ホーム・履歴・設定の 3 画面。下のタブは iOS 26 の標準（リキッドグラス）
+/// ホーム・履歴・AI・設定の 4 画面。下のタブは iOS 26 の標準（リキッドグラス）
 struct ContentView: View {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
@@ -12,6 +12,9 @@ struct ContentView: View {
             }
             Tab("履歴", systemImage: "clock", value: AppTab.history) {
                 NavigationStack { HistoryView() }
+            }
+            Tab("AI", systemImage: "sparkles", value: AppTab.ai) {
+                NavigationStack { AIView() }
             }
             Tab("設定", systemImage: "slider.horizontal.3", value: AppTab.settings) {
                 NavigationStack { SettingsView() }
