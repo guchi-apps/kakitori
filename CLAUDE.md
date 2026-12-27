@@ -45,7 +45,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
   - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
-  - `TextPolisher.swift` — 認識結果を Claude API で整える。モード（`PolishMode`。会話・メモ・Issue。帯の左下のボタンで替え、拡張の中に覚える）ごとのプロンプトは `eval/prompts/` の `rules.txt`・`memo.txt`・`issue.txt` と同じ文面（`check-project.py` が点検する）。変えるときは先に `eval/` で確かめる。入力した後にモードを替えると、認識結果から整え直して置き換えられる（#164）
+  - `TextPolisher.swift` — 認識結果を Claude API で整える。モード（`PolishMode`。会話・メモ・Issue。帯の左下のボタンのタップで順に替えるか長押しの一覧から選び、拡張の中に覚える）ごとのプロンプトは `eval/prompts/` の `rules.txt`・`memo.txt`・`issue.txt` と同じ文面（`check-project.py` が点検する）。変えるときは先に `eval/` で確かめる。入力した後にモードを替えると、認識結果から整え直して置き換えられる（#164）
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）

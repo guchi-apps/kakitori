@@ -243,7 +243,7 @@ final class KeyboardViewController: UIInputViewController {
         if discardCompositionIfCursorMoved() {
             switch action {
             // 「次候補」「確定」「小゛゜」のつもりの打鍵で、移った先に空白や改行を入れない
-            case .space, .enter, .modify: return
+            case .space, .fullWidthSpace, .enter, .modify: return
             default: break
             }
         }
@@ -263,9 +263,9 @@ final class KeyboardViewController: UIInputViewController {
             deleteAll()
         case .deleteLine:
             deleteLine()
-        case .space:
+        case .space, .fullWidthSpace:
             if composer.isEmpty {
-                type(" ")
+                if case .fullWidthSpace = action { type("\u{3000}") } else { type(" ") }
             } else {
                 composer.selectNext()
                 showComposition()
@@ -628,11 +628,16 @@ final class KeyboardViewController: UIInputViewController {
         canPolish && lastInserted?.isEmpty == false && lastMode != polishMode
     }
 
-    /// 帯の左下のボタン。録音中に替えたときは、止めた後の整形に使う
+    /// 帯の左下のボタンのタップ
     @objc private func modeTapped() {
         stopDeletingAll()
-        guard phase != .finalizing, phase != .polishing else { return }
-        polishMode = polishMode.next
+        select(polishMode.next)
+    }
+
+    /// タップの順送りと長押しの一覧から呼ぶ。録音中に替えたときは、止めた後の整形に使う
+    private func select(_ mode: PolishMode) {
+        guard mode != polishMode, phase != .finalizing, phase != .polishing else { return }
+        polishMode = mode
         PolishMode.saved = polishMode
         // 保留中の文は帯に出したままにする
         notice = heldDraft != nil ? nil
@@ -966,6 +971,7 @@ final class KeyboardViewController: UIInputViewController {
 
         keyboardView.copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         keyboardView.modeButton.addTarget(self, action: #selector(modeTapped), for: .touchUpInside)
+        keyboardView.onSelectMode = { [weak self] in self?.select($0) }
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
