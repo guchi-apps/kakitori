@@ -22,10 +22,10 @@ enum KeyFeedback {
         (parent as? KeyboardInputView)?.haptic.impactOccurred()
     }
 
-    /// `view` の中のすべてのボタンに手応えを付ける。削除キーは自分で返すので除く
+    /// `view` の中のすべてのボタンに手応えを付ける。削除キーとフリックの面の「空白」は自分で返すので除く
     static func attach(in view: UIView) {
         if let button = view as? UIButton {
-            if !(button is DeleteKey) { attach(to: button) }
+            if !(button is DeleteKey || button is SpaceKey) { attach(to: button) }
             return
         }
         view.subviews.forEach(attach(in:))

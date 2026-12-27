@@ -17,6 +17,8 @@ enum KeyAction {
     /// 離した位置で続けて、`deleteTap`（1 文字）か `deleteLine`（左へ滑らせた）を送る
     case deleteDown, deleteUp, deleteTap, deleteLine
     case space, enter
+    /// 「空白」を左へフリックした（全角スペース）
+    case fullWidthSpace
     /// ◀▶ を押した・離した
     case cursorDown(Int), cursorUp
     /// 小書き・濁点・半濁点の切り替え

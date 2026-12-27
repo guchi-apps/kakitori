@@ -238,7 +238,7 @@ final class KeyboardViewController: UIInputViewController {
         if discardCompositionIfCursorMoved() {
             switch action {
             // 「次候補」「確定」「小゛゜」のつもりの打鍵で、移った先に空白や改行を入れない
-            case .space, .enter, .modify: return
+            case .space, .fullWidthSpace, .enter, .modify: return
             default: break
             }
         }
@@ -256,9 +256,9 @@ final class KeyboardViewController: UIInputViewController {
             stopRepeating()
         case .deleteLine:
             deleteLine()
-        case .space:
+        case .space, .fullWidthSpace:
             if composer.isEmpty {
-                type(" ")
+                if case .fullWidthSpace = action { type("\u{3000}") } else { type(" ") }
             } else {
                 composer.selectNext()
                 showComposition()

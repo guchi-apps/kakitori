@@ -173,6 +173,88 @@ final class FlickButton: UIControl {
     }
 }
 
+/// 「空白」キー。タップは半角スペース、左へフリックすると全角スペースを入れる（指を戻せば半角。#190）
+final class SpaceKey: UIButton {
+    var onAction: ((KeyAction) -> Void)?
+    var onBegin: (() -> Void)?
+    /// 変換中（「次候補」）は、フリックしてもタップと同じにする
+    var isFlickEnabled = true {
+        didSet {
+            accessibilityCustomActions = isFlickEnabled ? [UIAccessibilityCustomAction(name: "全角スペース") { [weak self] _ in
+                self?.onAction?(.fullWidthSpace)
+                return true
+            }] : []
+            if !isFlickEnabled { showFlick(false) }
+        }
+    }
+
+    private static let threshold: CGFloat = 18
+    private var start = CGPoint.zero
+    private var bubble: FlickBubbleView?
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        onBegin?()
+        start = touch.location(in: self)
+        KeyFeedback.press(self)
+        backgroundColor = .systemBlue
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        showFlick(isFlick(to: touch.location(in: self)))
+        return true
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        let isFlicked = touch.map { isFlick(to: $0.location(in: self)) } ?? false
+        restoreKey()
+        if isFlicked {
+            onAction?(.fullWidthSpace)
+        } else if isTouchInside {
+            onAction?(.space)
+        }
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        restoreKey()
+    }
+
+    /// VoiceOver のダブルタップは半角スペース（変換中は次候補）
+    override func accessibilityActivate() -> Bool {
+        onAction?(.space)
+        return true
+    }
+
+    private func isFlick(to point: CGPoint) -> Bool {
+        let dx = point.x - start.x
+        return isFlickEnabled && -dx >= Self.threshold && -dx > abs(point.y - start.y)
+    }
+
+    private func showFlick(_ flicked: Bool) {
+        guard flicked != (bubble != nil) else { return }
+        guard flicked else {
+            bubble?.removeFromSuperview()
+            bubble = nil
+            backgroundColor = isTracking ? .systemBlue : KeyboardView.functionKeyColor
+            setTitleColor(.label, for: .normal)
+            return
+        }
+        backgroundColor = KeyboardView.functionKeyColor
+        setTitleColor(.clear, for: .normal)
+        var container: UIView = self
+        while let parent = container.superview, !(container is FlickPadView) { container = parent }
+        let view = FlickBubbleView(character: "全角", direction: 1, key: convert(bounds, to: container),
+                                   within: container.bounds, fontSize: 24)
+        container.addSubview(view)
+        bubble = view
+    }
+
+    private func restoreKey() {
+        showFlick(false)
+        backgroundColor = KeyboardView.functionKeyColor
+    }
+}
+
 /// フリックした向きの 1 文字を、キーからその向きへ出す。キーの側の辺がとがった五角形
 private final class FlickBubbleView: UIView {
     private static let fillColor = UIColor {
@@ -183,7 +265,7 @@ private final class FlickBubbleView: UIView {
     private let label = UILabel()
 
     /// `key` と `bounds` は同じ座標系。`direction` は 1: 左、2: 上、3: 右、4: 下。`bounds` からはみ出すぶんは内側へ寄せる
-    init(character: String, direction: Int, key: CGRect, within bounds: CGRect) {
+    init(character: String, direction: Int, key: CGRect, within bounds: CGRect, fontSize: CGFloat = 30) {
         let vertical = direction == 2 || direction == 4
         let size = vertical ? CGSize(width: key.width * 1.25, height: key.height * 1.3)
             : CGSize(width: key.width * 1.15, height: key.height + 8)
@@ -230,7 +312,7 @@ private final class FlickBubbleView: UIView {
         }
         label.frame = body
         label.text = character
-        label.font = .systemFont(ofSize: 30)
+        label.font = .systemFont(ofSize: fontSize)
         label.textColor = .label
         label.textAlignment = .center
         addSubview(label)
@@ -461,7 +543,7 @@ final class FlickPadView: UIView {
     private var coveredViews: [UIView] = []
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
-    private let spaceButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
+    private let spaceButton = SpaceKey(type: .system)
     private let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     private var modifyButton: UIButton?
     private weak var activeKey: FlickButton?
@@ -487,6 +569,7 @@ final class FlickPadView: UIView {
                 candidateGrid.show(texts, selected: selected)
             }
             spaceButton.setTitle(composing ? "次候補" : "空白", for: .normal)
+            spaceButton.isFlickEnabled = !composing
             returnButton.setTitle(composing ? "確定" : "改行", for: .normal)
             returnButton.backgroundColor = composing ? .systemBlue : KeyboardView.functionKeyColor
             returnButton.setTitleColor(composing ? .white : .label, for: .normal)
@@ -566,8 +649,11 @@ final class FlickPadView: UIView {
 
         let delete = DeleteKey()
         delete.onAction = { [weak self] in self?.send($0) }
+        KeyboardView.styleKey(spaceButton, color: KeyboardView.functionKeyColor)
         spaceButton.setTitle("空白", for: .normal)
-        spaceButton.addAction(UIAction { [weak self] _ in self?.send(.space) }, for: .touchUpInside)
+        // 指を置いたままのかなを先に入れて、変換中かどうかを確定させる
+        spaceButton.onBegin = { [weak self] in self?.activeKey?.commit() }
+        spaceButton.onAction = { [weak self] in self?.send($0) }
         returnButton.setTitle("改行", for: .normal)
         returnButton.addAction(UIAction { [weak self] _ in self?.send(.enter) }, for: .touchUpInside)
 
