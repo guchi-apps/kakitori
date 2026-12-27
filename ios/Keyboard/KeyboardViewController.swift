@@ -389,24 +389,24 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 認識結果を単語帳で直し、設定に応じて整えてから、いまのカーソル位置へ入力する
     private func enter(_ raw: String, isTest: Bool) {
-        let words = WordDictionary.words
-        let text = WordDictionary.apply(raw, words: words)
+        let text = WordDictionary.apply(raw, words: WordDictionary.words)
         guard PolishSetting.isEnabled else {
             return insert(text, raw: raw, isTest: isTest, notice: "入力しました（\(text.count)文字）")
         }
         guard let apiKey = APIKeyStore.read() else {
             return insert(text, raw: raw, isTest: isTest, notice: "APIキーが未設定のため、そのまま入力しました")
         }
-        polish(text, raw: raw, isTest: isTest, words: words, apiKey: apiKey)
+        polish(text, raw: raw, isTest: isTest, apiKey: apiKey)
     }
 
     private func updateCanPolish() {
         canPolish = hasFullAccess && PolishSetting.isEnabled && APIKeyStore.read() != nil
     }
 
-    private func polish(_ text: String, raw: String, isTest: Bool, words: [DictionaryWord], apiKey: String,
+    private func polish(_ text: String, raw: String, isTest: Bool, apiKey: String,
                         replacing old: String? = nil) {
         let mode = polishMode
+        let words = WordDictionary.allWords
         pending = (text, raw, isTest, old)
         pendingTarget = currentTarget()
         notice = nil
@@ -452,8 +452,7 @@ final class KeyboardViewController: UIInputViewController {
             restorableRaw = nil
             return finishSession(notice: "カーソルの前が変わったため、入れ直せません")
         }
-        let words = WordDictionary.words
-        polish(WordDictionary.apply(lastRaw, words: words), raw: lastRaw, isTest: lastIsTest, words: words,
+        polish(WordDictionary.apply(lastRaw, words: WordDictionary.words), raw: lastRaw, isTest: lastIsTest,
                apiKey: apiKey, replacing: old)
     }
 
@@ -516,6 +515,12 @@ final class KeyboardViewController: UIInputViewController {
         if !text.isEmpty { textDocumentProxy.insertText(text) }
         // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
         lastHistoryID = isTest ? nil : InputHistory.record(text: text, raw: raw)
+        if lastHistoryID != nil {
+            // 本体アプリを開かなくても、よく使う語が次の音声入力から効くようにする。履歴を全部読むので裏で行う
+            Task.detached(priority: .utility) {
+                WordDictionary.refreshAutoWords(from: InputHistory.load().map(\.text))
+            }
+        }
         lastIsTest = isTest
         // 整形を待つ間に別の録音が始まっていたら、そちらの文は消さない
         DictationDraft.remove(draftID)

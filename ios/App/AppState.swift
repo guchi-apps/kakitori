@@ -55,9 +55,12 @@ final class AppState {
     private(set) var stats: [String: DayStat] = [:]
     /// 日付 → モデル名 → AI の使用量
     private(set) var aiUsage: [String: [String: AITokens]] = [:]
+    /// 単語帳に自分で登録・編集した語
     private(set) var words: [DictionaryWord] = []
+    /// 履歴から自動で登録した語
+    private(set) var autoWords: [String] = []
     private(set) var dismissedWords: [String] = []
-    /// 履歴と手で打った語から出す単語帳の候補
+    /// 手で打った語から出す単語帳の候補
     private(set) var candidates: [String] = []
     /// 手で打った語の記録があるか（履歴が空でも消せるようにする）
     private(set) var hasTypedWords = false
@@ -89,6 +92,7 @@ final class AppState {
     func delete(_ entry: HistoryEntry) {
         InputHistory.delete(entry)
         entries.removeAll { $0.id == entry.id }
+        refreshDictionary()
     }
 
     func deleteAllHistory() {
@@ -103,37 +107,50 @@ final class AppState {
     func refreshDictionary() {
         words = WordDictionary.words
         dismissedWords = WordDictionary.dismissed
+        let texts = entries.map(\.text)
+        WordDictionary.refreshAutoWords(from: texts)
+        autoWords = WordDictionary.autoWords
         let typed = TypedWords.counts
         hasTypedWords = !typed.isEmpty
-        candidates = WordDictionary.candidates(from: entries.map(\.text), typed: typed, words: words,
-                                               dismissed: dismissedWords)
+        candidates = WordDictionary.candidates(from: texts, typed: typed, words: words,
+                                               autoWords: autoWords, dismissed: dismissedWords)
     }
 
-    /// 同じ ID があれば置き換え、無ければ足す
-    func saveWord(_ word: DictionaryWord) {
+    /// 同じ ID があれば置き換え、無ければ足す。
+    /// 表記を直したとき（`original` と違うとき）は、元の表記が自動でまた登録されないようにする
+    func saveWord(_ word: DictionaryWord, replacing original: String = "") {
         var all = WordDictionary.words
         if let index = all.firstIndex(where: { $0.id == word.id }) {
             all[index] = word
         } else if all.count < WordDictionary.limit {
             all.append(word)
+        } else {
+            return
         }
         WordDictionary.words = all
-        refreshDictionary()
+        if !original.isEmpty, original.lowercased() != word.word.lowercased() { dismiss(original) }
+        // 登録し直した語は「消した単語」から外す
+        restoreWord(word.word)
     }
 
     func deleteWord(_ word: DictionaryWord) {
         WordDictionary.words = WordDictionary.words.filter { $0.id != word.id }
+        dismissWord(word.word)
+    }
+
+    /// 自動で登録した語を消す。候補を「出さない」にするのも同じ
+    func dismissWord(_ word: String) {
+        dismiss(word)
         refreshDictionary()
     }
 
-    func dismissCandidate(_ word: String) {
-        WordDictionary.dismissed += [word]
+    func restoreWord(_ word: String) {
+        WordDictionary.dismissed.removeAll { $0.lowercased() == word.lowercased() }
         refreshDictionary()
     }
 
-    func restoreCandidates() {
-        WordDictionary.dismissed = []
-        refreshDictionary()
+    private func dismiss(_ word: String) {
+        WordDictionary.dismissed = WordDictionary.dismissed.filter { $0.lowercased() != word.lowercased() } + [word]
     }
 
     // MARK: - 準備
