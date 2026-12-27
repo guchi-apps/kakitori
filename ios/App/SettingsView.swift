@@ -9,7 +9,7 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var state = state
         ThemedScreen {
-            GlassHeader(title: "設定")
+            ScreenHeader(title: "設定")
         } content: {
             SectionTitle("話し方")
             TalkModePicker(selection: $state.talkMode)
@@ -108,7 +108,7 @@ struct SettingsView: View {
             SectionNote("文字起こしは端末内だけで行います。モデルが無いとキーボードで音声入力できません")
 
             Text("kakitori \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                .font(.footnote)
+                .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
@@ -140,7 +140,7 @@ private struct TalkModePicker: View {
             selection = mode
         } label: {
             Text(title)
-                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .font(Theme.font(.subheadline, selected ? .bold : .regular))
                 .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(selected ? Theme.accent : .clear, in: .capsule)
@@ -199,7 +199,7 @@ private struct APIKeyView: View {
                     Text(error).foregroundStyle(Theme.danger)
                 }
             } footer: {
-                Text("キーはこの iPhone のキーチェーンに保存し、キーボードと共有します。画面やログには出しません。")
+                Text("キーはこの iPhone のキーチェーンに保存し、キーボードと共有します。画面やログには出しません。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
         }
@@ -237,7 +237,7 @@ private struct SetupGuideView: View {
                 step("iPhone の 設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオンにする")
                 step("別のアプリ（メモなど）で kakitori キーボードに切り替え、「話す」ボタンで録音する（使い方は設定の「話し方」で選ぶ）")
                 Text("このアプリを開いておく必要はありません（録音はキーボード内で行います）")
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
                     .padding(.horizontal, 6)
             }
@@ -263,7 +263,7 @@ private struct LicenseView: View {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
                     Text(paragraph)
-                        .font(.footnote)
+                        .font(Theme.font(.footnote))
                         .foregroundStyle(Theme.ink)
                 }
             }
@@ -292,7 +292,15 @@ private struct LogView: View {
             }
         }
         .overlay {
-            if lines.isEmpty { ContentUnavailableView("ログはありません", systemImage: "doc.plaintext") }
+            if lines.isEmpty {
+                ContentUnavailableView {
+                    Label {
+                        Text("ログはありません").font(Theme.font(.title3, .bold))
+                    } icon: {
+                        Image(systemName: "doc.plaintext")
+                    }
+                }
+            }
         }
         .toolbar {
             Button(copiedAt == nil ? "コピー" : "コピー済み") {
