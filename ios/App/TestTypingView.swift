@@ -24,12 +24,12 @@ struct TestTypingView: View {
                         .focused($focused)
                         .foregroundStyle(Theme.ink)
                         .card(padding: 13)
-                        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Theme.accent, lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.accent, lineWidth: 1.5))
                         .padding(.bottom, 4)
 
                     if lines.isEmpty {
                         Text("打った文がここに積まれていきます。\nこの画面の内容は保存しません。")
-                            .font(.footnote)
+                            .font(Theme.font(.footnote))
                             .foregroundStyle(Theme.subtext)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)

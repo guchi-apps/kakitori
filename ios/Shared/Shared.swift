@@ -36,6 +36,28 @@ enum PolishSetting {
     }
 }
 
+/// 録音中も、話の切れ目ごとに整えた文をキーボードの帯に出すか（#195）。整形がオンのときだけ効く。
+/// 本体アプリで切り替え、キーボードが読む
+enum LivePolishSetting {
+    private static let key = "livePolishEnabled"
+
+    static var isEnabled: Bool {
+        get { AppGroup.defaults?.object(forKey: key) as? Bool ?? true }
+        set { AppGroup.defaults?.set(newValue, forKey: key) }
+    }
+}
+
+/// かなの手入力で、打っている途中から変換後の表記を出し、前の文節から自動で確定するか（#204）。
+/// 本体アプリで切り替え、キーボードが読む
+enum LiveConversionSetting {
+    private static let key = "liveConversionEnabled"
+
+    static var isEnabled: Bool {
+        get { AppGroup.defaults?.object(forKey: key) as? Bool ?? true }
+        set { AppGroup.defaults?.set(newValue, forKey: key) }
+    }
+}
+
 /// キーボードが使われたか。キーボードを追加済みかを直接調べる公式の方法が無いので、
 /// フルアクセスありで開かれたときにキーボードが印を付け、本体アプリが「準備」の表示に使う
 enum KeyboardUsage {

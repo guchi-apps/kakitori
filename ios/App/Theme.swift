@@ -1,37 +1,79 @@
 import SwiftUI
 import UIKit
 
-/// 本体アプリの色と書体。アイコンの藍・浅葱を引き継ぎ、山吹は「今日・現在・オン」にだけ使う。
-/// 見出しと原稿用紙は明朝（iOS に入っているヒラギノ明朝）、本文と操作は標準のゴシック。
+/// 本体アプリの色と書体。無地の白・黒に山吹を 1 色。山吹は「今日・現在・オン」とアイコンに使う。
+/// 文字は同梱の LINE Seed JP（`App/Fonts/`。SIL OFL）。キーボードは iOS 標準の書体のまま。
 enum Theme {
-    static let background = dynamic(light: 0xE9EEF6, dark: 0x131A3E)
-    static let ink = dynamic(light: 0x18204A, dark: 0xEEF3FA)
-    static let subtext = dynamic(light: 0x55617F, dark: 0xA9B8CF)
-    static let card = dynamic(light: 0xFFFFFF, 0.72, dark: 0xFFFFFF, 0.08)
-    static let line = dynamic(light: 0x18204A, 0.11, dark: 0xFFFFFF, 0.12)
+    static let background = dynamic(light: 0xF6F5F2, dark: 0x0F0E0C)
+    static let ink = dynamic(light: 0x17140C, dark: 0xF6F3EA)
+    static let subtext = dynamic(light: 0x6E6A60, dark: 0xA29D90)
+    static let card = dynamic(light: 0xFFFFFF, dark: 0x1C1A16)
+    static let line = dynamic(light: 0xE7E4DC, dark: 0x302D26)
     /// 原稿用紙の罫
-    static let grid = dynamic(light: 0x218296, 0.45, dark: 0x7FC4CF, 0.40)
+    static let grid = dynamic(light: 0xE7E4DC, dark: 0x343027)
     /// 文字の入ったマス
-    static let filled = dynamic(light: 0x218296, 0.09, dark: 0x7FC4CF, 0.15)
+    static let filled = dynamic(light: 0xFFF3D1, dark: 0x3A2F10)
     /// 山吹
-    static let accent = dynamic(light: 0xE9A820, dark: 0xF5C257)
-    static let onAccent = dynamic(light: 0x2B2100, dark: 0x2B2100)
-    /// 浅葱。タブの選択・印
-    static let tint = dynamic(light: 0x176B7D, dark: 0x8AD3DD)
+    static let accent = dynamic(light: 0xFFC22E, dark: 0xFFC22E)
+    static let onAccent = dynamic(light: 0x17140C, dark: 0x17140C)
+    /// 文字に使う山吹（地の上で読める濃さ）。タブの選択・リンク
+    static let tint = dynamic(light: 0x8A5F00, dark: 0xFFCF5C)
     /// 棒グラフ・控えめなボタンの面
-    static let muted = dynamic(light: 0x18204A, 0.13, dark: 0xFFFFFF, 0.17)
+    static let muted = dynamic(light: 0xE7E4DC, dark: 0x302D26)
     static let danger = dynamic(light: 0xB8332A, dark: 0xFF9B92)
-    /// 背景の波紋と、右上の光
-    static let ripple = dynamic(light: 0x176B7D, 0.19, dark: 0x8AD3DD, 0.22)
-    static let glow = dynamic(light: 0x9FD9DF, dark: 0x2A7F95)
 
-    /// 明朝。Dynamic Type に合わせて大きさが変わる
-    static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> Font {
-        .custom("HiraMinProN-W6", size: size, relativeTo: style)
+    /// カードの角の丸み
+    static let radius: CGFloat = 22
+
+    enum Weight: String {
+        case regular = "LINESeedJP-Regular"
+        case bold = "LINESeedJP-Bold"
+        case heavy = "LINESeedJP-ExtraBold"
     }
 
-    static func mincho(_ size: CGFloat) -> Font {
-        .custom("HiraMinProN-W3", fixedSize: size)
+    /// iOS 標準の文字の大きさに合わせた LINE Seed JP。Dynamic Type に追従する
+    static func font(_ style: Font.TextStyle, _ weight: Weight = .regular) -> Font {
+        font(size(of: style), weight, relativeTo: style)
+    }
+
+    static func font(_ size: CGFloat, _ weight: Weight, relativeTo style: Font.TextStyle) -> Font {
+        .custom(weight.rawValue, size: size, relativeTo: style)
+    }
+
+    /// 原稿用紙のマスの中。マスに合わせるので大きさを変えない
+    static func cell(_ size: CGFloat) -> Font {
+        .custom(Weight.regular.rawValue, fixedSize: size)
+    }
+
+    private static func size(of style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .headline, .body: 17
+        case .callout: 16
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        default: 17
+        }
+    }
+
+    /// ナビゲーションバー・タブバーは UIKit が描くので、書体を別に指定する
+    static func applyBarFonts() {
+        func scaled(_ weight: Weight, _ size: CGFloat) -> UIFont {
+            let font = UIFont(name: weight.rawValue, size: size) ?? .systemFont(ofSize: size)
+            return UIFontMetrics.default.scaledFont(for: font, maximumPointSize: size * 1.3)
+        }
+        UINavigationBar.appearance().titleTextAttributes = [.font: scaled(.bold, 17)]
+        for state: UIControl.State in [.normal, .highlighted, .disabled] {
+            UIBarButtonItem.appearance().setTitleTextAttributes([.font: scaled(.bold, 16)], for: state)
+        }
+        for state: UIControl.State in [.normal, .selected] {
+            UITabBarItem.appearance().setTitleTextAttributes([.font: scaled(.bold, 10)], for: state)
+        }
     }
 
     private static func dynamic(light: UInt32, _ lightAlpha: CGFloat = 1,
@@ -49,75 +91,41 @@ private extension UIColor {
     }
 }
 
-// MARK: - 背景
-
-/// 声の波紋。右上から同心円の輪が広がり、遠くへいくほど消える
-struct RippleBackground: View {
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Theme.background
-                RadialGradient(colors: [Theme.glow, Theme.glow.opacity(0)], center: .topTrailing,
-                               startRadius: 0, endRadius: geometry.size.width * 0.8)
-                Canvas { context, size in
-                    let center = CGPoint(x: size.width, y: 0)
-                    let farthest = hypot(size.width, size.height) * 0.9
-                    var radius: CGFloat = 45
-                    while radius < farthest {
-                        let fade = max(0, 1 - radius / farthest)
-                        let ring = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
-                                                          width: radius * 2, height: radius * 2))
-                        context.stroke(ring, with: .color(Theme.ripple.opacity(Double(fade))), lineWidth: 1.4)
-                        radius += 46
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - ヘッダー
 
-/// リキッドグラスのヘッダー。スクロールした本文がこの下を通る
-struct GlassHeader<Trailing: View, Accessory: View>: View {
+/// 画面の上の見出し。スクロールした本文がこの下を通るので、地の色で塗る
+struct ScreenHeader<Trailing: View, Accessory: View>: View {
     let title: String
     @ViewBuilder var trailing: Trailing
     /// ヘッダーの右に離して置く丸いボタン（検索など）
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack {
-                    Text(title)
-                        .font(Theme.display(21))
-                        .foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    trailing
-                }
-                .padding(.leading, 20)
-                .padding(.trailing, 8)
-                .frame(minHeight: 52)
-                .glassEffect(.regular, in: .capsule)
-                accessory
-            }
+        HStack(spacing: 8) {
+            Text(title)
+                .font(Theme.font(22, .heavy, relativeTo: .title2))
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing
+            accessory
         }
-        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
+        .padding(.leading, 22)
+        .padding(.trailing, 18)
         .padding(.top, 4)
-        .padding(.bottom, 10)
+        .padding(.bottom, 6)
+        .background(Theme.background)
     }
 }
 
-extension GlassHeader where Accessory == EmptyView {
+extension ScreenHeader where Accessory == EmptyView {
     init(title: String, @ViewBuilder trailing: () -> Trailing) {
         self.init(title: title, trailing: trailing, accessory: { EmptyView() })
     }
 }
 
-extension GlassHeader where Trailing == EmptyView, Accessory == EmptyView {
+extension ScreenHeader where Trailing == EmptyView, Accessory == EmptyView {
     init(title: String) {
         self.init(title: title, trailing: { EmptyView() }, accessory: { EmptyView() })
     }
@@ -135,17 +143,14 @@ struct HeaderPill: View {
             }
             Text(text)
         }
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(Theme.ink)
-        .padding(.horizontal, 13)
-        .padding(.vertical, 7)
-        .background(Theme.card, in: .capsule)
+        .font(Theme.font(.footnote, .bold))
+        .foregroundStyle(Theme.subtext)
     }
 }
 
 // MARK: - 画面の入れ物
 
-/// ガラスのヘッダーと波紋の背景を持つ、縦にスクロールする画面
+/// 見出しと無地の背景を持つ、縦にスクロールする画面
 struct ThemedScreen<Header: View, Content: View>: View {
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
@@ -160,26 +165,26 @@ struct ThemedScreen<Header: View, Content: View>: View {
             .padding(.bottom, 28)
         }
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .background { RippleBackground() }
+        .background { Theme.background.ignoresSafeArea() }
         .toolbar(.hidden, for: .navigationBar)
     }
 }
 
 extension View {
-    /// 半透明のカード
+    /// カード
     func card(padding: CGFloat = 16) -> some View {
         self
             .padding(.horizontal, 18)
             .padding(.vertical, padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card, in: .rect(cornerRadius: 24))
+            .background(Theme.card, in: .rect(cornerRadius: Theme.radius))
     }
 
     /// 別画面（APIキー・ログなど）の背景と見出しの色
     func themedSubpage(_ title: String) -> some View {
         self
             .scrollContentBackground(.hidden)
-            .background { RippleBackground() }
+            .background { Theme.background.ignoresSafeArea() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -193,7 +198,7 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(Theme.display(16, relativeTo: .headline))
+            .font(Theme.font(16, .bold, relativeTo: .headline))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 6)
             .padding(.top, 8)
@@ -209,7 +214,7 @@ struct SectionNote: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
+            .font(Theme.font(.footnote))
             .foregroundStyle(Theme.subtext)
             .padding(.horizontal, 8)
             .padding(.top, -4)
@@ -244,7 +249,7 @@ struct AccentButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(Theme.font(.subheadline, .bold))
             .foregroundStyle(textColor ?? (prominent ? Theme.onAccent : Theme.ink))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)

@@ -34,6 +34,8 @@ final class DictationSession {
     enum Outcome {
         /// ボタンで止めた。`raw`（認識結果）を入力する
         case enter(raw: String, isTest: Bool, draftID: UUID?)
+        /// 選んだ文の直し方（#198）を聞き取った。入力はしない
+        case instruction(raw: String)
         /// 入力するものが無い。まだ入力していない文は `DictationDraft` に残る
         case ended(notice: String?)
     }
@@ -69,6 +71,9 @@ final class DictationSession {
     private var draftID: UUID?
     /// 試し書きで始めたか。記録の時点では画面が閉じていることがあるので、始めた時点で決める
     private var isTest = false
+    /// 選んだ文の直し方を聞き取っている（#198）。本文として入力や再開をされないように、
+    /// `DictationDraft` には残さず、画面が外れたら取りやめる
+    private(set) var isInstruction = false
     /// ボタンを押さずに録音が終わる（中断・時間切れなど）。確定した文は入力せずに保持する
     private var keepsResult = false
     private var finalizeTimer: Timer?
@@ -145,6 +150,8 @@ final class DictationSession {
 
     /// 画面を出した。録音中なら、以後はこの画面が表示と入力を受け持つ。`WKWebView` も表示中のビューへ移す
     func claim(_ owner: DictationSessionOwner, hostView: UIView?) {
+        // 直す文は前の画面が持っているので、指示の録音は引き継がない
+        if ownerID != ObjectIdentifier(owner) { cancelInstruction() }
         if isOffScreen || ownerID != ObjectIdentifier(owner) { watchFrom = Date() }
         self.owner = owner
         ownerID = ObjectIdentifier(owner)
@@ -160,7 +167,7 @@ final class DictationSession {
         guard phase == .idle, let state = AppRecording.state else { return }
         guard let draft = DictationDraft.current, draft.id == state.id else {
             // 文が破棄されたなど、受け取る先の無い録音は止める
-            if state.phase != .done { AppRecording.cancel(state.id) }
+            if state.phase == .done { AppRecording.clear() } else { AppRecording.cancel(state.id) }
             return
         }
         guard state.phase == .done || AppRecording.isAvailable else {
@@ -172,7 +179,8 @@ final class DictationSession {
         pollRemote()
     }
 
-    private func adopt(_ draft: DictationDraft) {
+    private func adopt(_ draft: DictationDraft, isInstruction: Bool = false) {
+        self.isInstruction = isInstruction
         remoteID = draft.id
         draftID = draft.id
         baseText = draft.raw
@@ -191,7 +199,7 @@ final class DictationSession {
     private func pollRemote() {
         guard let id = remoteID, !isOffScreen else { return }
         // 別のキーボードが受け取り終えたか、破棄された
-        guard DictationDraft.current?.id == id else { return finish(.ended(notice: nil)) }
+        guard isInstruction || DictationDraft.current?.id == id else { return finish(.ended(notice: nil)) }
         guard let state = AppRecording.state, state.id == id else {
             if Date().timeIntervalSince(remoteRequestedAt) > AppRecording.responseLimit {
                 keepsResult = true
@@ -231,6 +239,7 @@ final class DictationSession {
     func release(_ owner: DictationSessionOwner) {
         guard ownerID == ObjectIdentifier(owner) else { return }
         isVisible = false
+        cancelInstruction()
         stoppedBy = nil
         // 確定を待たずにプロセスが止まっても残るように、途中結果を先に保存する
         saveHeard()
@@ -244,11 +253,12 @@ final class DictationSession {
 
     private func setHostInBackground(_ background: Bool) {
         isHostInBackground = background
+        if background { cancelInstruction() }
         if background { saveHeard() } else { watchFrom = Date() }
         updateOffScreen()
     }
 
-    private var isOffScreen: Bool { !isVisible || isHostInBackground }
+    var isOffScreen: Bool { !isVisible || isHostInBackground }
 
     private func updateOffScreen() {
         guard isOffScreen, remoteID == nil, phase == .opening || phase == .recording else {
@@ -284,7 +294,7 @@ final class DictationSession {
 
     /// 移った先のキーボードは別のプロセスで立ち上がることがあり、文を引き継いで自分の録音を始める（#153）。
     /// そのとき `DictationDraft` は新しい番号に替わるか、入力・破棄されて無くなる
-    private var isTakenOver: Bool { DictationDraft.current?.id != draftID }
+    private var isTakenOver: Bool { !isInstruction && DictationDraft.current?.id != draftID }
 
     /// 引き継がれた録音を捨てる。続けると、マイクと音声認識を二重に使い、戻ったときに同じ文を二度入れてしまう
     private func abandon() {
@@ -305,8 +315,9 @@ final class DictationSession {
 
     // MARK: - 録音
 
-    /// まだ入力していない文があれば、その続きとして聞き取る
-    func start() {
+    /// まだ入力していない文があれば、その続きとして聞き取る。
+    /// `isInstruction` は選んだ文の直し方を聞き取るときで、残っている文とは混ぜない
+    func start(isInstruction: Bool = false) {
         guard phase == .idle else { return }
         SharedLog.add("web", "録音開始 mic権限=\(AVAudioApplication.shared.recordPermission == .granted)")
         partialText = ""
@@ -316,10 +327,11 @@ final class DictationSession {
         offScreenSilentSamples = 0
         webStartedAt = Date()
         offScreenDeadline = nil
-        let previous = DictationDraft.current
+        self.isInstruction = isInstruction
+        let previous = isInstruction ? nil : DictationDraft.current
         baseText = previous?.raw ?? ""
         // 追えていなかった本体アプリの録音があれば、聞き取れたところまでを引き継いで止める
-        if let state = AppRecording.state, state.id == previous?.id {
+        if let previous, let state = AppRecording.state, state.id == previous.id {
             baseText += state.text
             AppRecording.cancel(state.id)
         }
@@ -329,7 +341,7 @@ final class DictationSession {
         // 本体アプリで録音するときは、開き直してもキーボードでの録音は始めない
         let usesApp = AppRecording.isAvailable
         if usesApp { draft.isListening = false }
-        draft.save()
+        if !isInstruction { draft.save() }
         draftID = draft.id
         keepsResult = false
         stoppedBy = nil
@@ -340,7 +352,7 @@ final class DictationSession {
         if usesApp {
             SharedLog.add("web", "本体アプリで録音する")
             AppRecording.clear()
-            adopt(draft)
+            adopt(draft, isInstruction: isInstruction)
             AppRecording.requestStart(draft.id)
             owner?.dictationChanged()
             return
@@ -363,6 +375,13 @@ final class DictationSession {
         guard phase == .opening || phase == .recording, heard.isEmpty else { return }
         SharedLog.add("web", "録音を取りやめる")
         DictationDraft.remove(draftID)
+        finish(.ended(notice: nil))
+    }
+
+    /// 指示の聞き取りを取りやめる。聞き取った指示は捨てる
+    func cancelInstruction() {
+        guard isInstruction, phase != .idle else { return }
+        SharedLog.add("web", "指示の録音を取りやめる")
         finish(.ended(notice: nil))
     }
 
@@ -594,6 +613,13 @@ final class DictationSession {
     /// 確定した認識結果を受け取って録音を終える。停止ボタンを押した画面が出たままのときだけ入力へ回す
     private func commit(_ last: String) {
         let raw = baseText + last
+        if isInstruction {
+            // 止めるボタンを押さずに終わった指示は、途中で切れているかもしれないので使わない
+            guard !keepsResult, !raw.isEmpty, !isOffScreen, stoppedBy == ownerID else {
+                return finish(.ended(notice: endNotice ?? "指示を聞き取れませんでした"))
+            }
+            return finish(.instruction(raw: raw))
+        }
         if keepsResult {
             let time = recordedTime
             DictationDraft.update(draftID) {
@@ -634,6 +660,7 @@ final class DictationSession {
         partialText = ""
         baseText = ""
         phase = .idle
+        isInstruction = false
         stopWatching()
         // 認識側が先に終わった場合は、録音がまだ続いている
         if webCapture.isCapturing { webCapture.stop() }

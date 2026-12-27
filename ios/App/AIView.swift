@@ -10,17 +10,17 @@ struct AIView: View {
         let used = state.aiTokensThisMonth
         let needsKey = state.polishEnabled && !state.hasAPIKey
         ThemedScreen {
-            GlassHeader(title: "AI") {
+            ScreenHeader(title: "AI") {
                 HeaderPill(text: needsKey ? "キー未設定" : state.polishEnabled ? "整形オン" : "整形オフ",
                            dot: state.polishEnabled && !needsKey)
             }
         } content: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(month)の利用料（目安）")
-                    .font(.subheadline)
+                    .font(Theme.font(.subheadline))
                     .foregroundStyle(Theme.subtext)
                 Text(Self.dollars(state.aiCostThisMonth))
-                    .font(Theme.display(32, relativeTo: .largeTitle))
+                    .font(Theme.font(44, .heavy, relativeTo: .largeTitle))
                     .foregroundStyle(Theme.ink)
             }
             .padding(.horizontal, 4)
@@ -30,7 +30,7 @@ struct AIView: View {
             if needsKey {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("整形に使う API キーが未設定です")
-                        .font(.subheadline)
+                        .font(Theme.font(.subheadline))
                         .foregroundStyle(Theme.ink)
                     Button("設定を開く") { state.tab = .settings }.buttonStyle(AccentButtonStyle())
                 }
@@ -44,8 +44,8 @@ struct AIView: View {
             SectionTitle("使っているモデル")
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.name).font(.headline).foregroundStyle(Theme.ink)
-                    Text("\(model.provider) ・ 話した文の整形").font(.footnote).foregroundStyle(Theme.subtext)
+                    Text(model.name).font(Theme.font(.headline, .bold)).foregroundStyle(Theme.ink)
+                    Text("\(model.provider) ・ 文の整形と単語の判定").font(Theme.font(.footnote)).foregroundStyle(Theme.subtext)
                 }
                 .padding(.vertical, 10)
                 CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }
@@ -90,14 +90,14 @@ private struct DailyTokensCard: View {
                     let isToday = Calendar.current.isDateInToday(day.date)
                     VStack(spacing: 4) {
                         Text(Self.short(day.tokens))
-                            .font(.caption2)
+                            .font(Theme.font(.caption2))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                         RoundedRectangle(cornerRadius: 6)
                             .fill(isToday ? Theme.accent : Theme.muted)
                             .frame(height: max(4, 56 * CGFloat(day.tokens) / CGFloat(most)))
                         Text(DateText.weekday(day.date))
-                            .font(.caption.weight(isToday ? .semibold : .regular))
+                            .font(Theme.font(.caption, isToday ? .bold : .regular))
                     }
                     .foregroundStyle(isToday ? Theme.ink : Theme.subtext)
                     .frame(maxWidth: .infinity)

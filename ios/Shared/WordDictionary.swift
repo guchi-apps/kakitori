@@ -10,7 +10,8 @@ struct DictionaryWord: Codable, Identifiable, Hashable {
 }
 
 /// よく使う単語の登録。履歴から自動で登録した語（`autoWords`）と、自分で登録・編集した語（`words`）を持つ。
-/// `words` と `dismissed` は本体アプリだけが書く。`autoWords` は履歴から求め直せる一覧で、キーボードと本体アプリが書く。
+/// 自動で登録するのは固有名詞と判定した語だけ（#212）。
+/// `words`・`dismissed` と判定の結果は本体アプリだけが書く。`autoWords` は履歴から求め直せる一覧で、キーボードと本体アプリが書く。
 ///
 /// 端末の認識（SpeechTranscriber）は単語の一覧を受け付けないため、確定した認識結果を後から直す。
 /// 単語は個人的な内容を含みうるので、ログには書かない。
@@ -24,10 +25,13 @@ enum WordDictionary {
     /// 履歴に出た回数がこれ以上の語を自動で登録し、手で打った回数との合計がこれ以上の語を候補にする
     private static let candidateThreshold = 3
     private static let candidateLimit = 10
+    /// 1回の判定で送る語の上限。残りは次の回に送る
+    private static let judgeLimit = 100
 
     private static let wordsKey = "dictionaryWords"
     private static let dismissedKey = "dictionaryDismissed"
     private static let autoWordsKey = "dictionaryAutoWords"
+    private static let verdictsKey = "dictionaryProperNouns"
 
     /// 自分で登録・編集した語
     static var words: [DictionaryWord] {
@@ -60,14 +64,50 @@ enum WordDictionary {
         words + autoWords.map { DictionaryWord(word: $0) }
     }
 
+    // MARK: - 固有名詞の判定
+
+    /// 判定した語（小文字）と、固有名詞かどうか
+    private static var verdicts: [String: Bool] {
+        get { AppGroup.defaults?.dictionary(forKey: verdictsKey) as? [String: Bool] ?? [:] }
+        set { AppGroup.defaults?.set(newValue, forKey: verdictsKey) }
+    }
+
+    /// 履歴に何度も出る語のうち、まだ判定していないもの。多い順
+    static func unjudgedWords(in texts: [String]) -> [String] {
+        let verdicts = verdicts
+        let found = frequent(counts(in: texts), excluding: knownWords(words, dismissed: dismissed))
+            .filter { verdicts[$0.lowercased()] == nil }
+        return Array(found.prefix(judgeLimit))
+    }
+
+    /// `judged` の判定を覚える。履歴に無くなった語の分は残さない
+    static func recordVerdicts(_ judged: [String], proper: [String], history texts: [String]) {
+        let proper = Set(proper.map { $0.lowercased() })
+        var all = verdicts
+        for word in judged.map({ $0.lowercased() }) {
+            all[word] = proper.contains(word)
+        }
+        let used = Set(counts(in: texts).keys.map { $0.lowercased() })
+        verdicts = all.filter { used.contains($0.key) }
+    }
+
+    static func deleteVerdicts() {
+        AppGroup.defaults?.removeObject(forKey: verdictsKey)
+    }
+
     // MARK: - 自動の登録
 
-    /// 履歴の文に何度も出る語で、自動の登録を作り直す。履歴から消えた語や使わなくなった語は外れる
+    /// 履歴の文に何度も出る固有名詞で、自動の登録を作り直す。履歴から消えた語や使わなくなった語は外れる。
+    /// 判定していない語は新しく登録しないが、登録済みなら判定が出るまで残す
     static func refreshAutoWords(from texts: [String]) {
         let words = words
         let known = knownWords(words, dismissed: dismissed)
         let room = max(0, min(autoLimit, limit - words.count))
-        let found = frequent(counts(in: texts), excluding: known).prefix(room)
+        let verdicts = verdicts
+        let registered = Set((AppGroup.defaults?.stringArray(forKey: autoWordsKey) ?? []).map { $0.lowercased() })
+        let found = frequent(counts(in: texts), excluding: known)
+            .filter { verdicts[$0.lowercased()] ?? registered.contains($0.lowercased()) }
+            .prefix(room)
         AppGroup.defaults?.set(Array(found), forKey: autoWordsKey)
     }
 
@@ -133,11 +173,13 @@ enum WordDictionary {
         pattern: "[ァ-ヴ][ァ-ヴー]{2,}|[A-Za-z][A-Za-z0-9+#.-]*[A-Za-z0-9+#]")
 
     /// 手で打った語（`typed`）のうち、何度も使っていて、まだ登録も「出さない」もしていないもの。多い順。
+    /// 一般の言葉と判定済みの語は出さない（手で打った語を判定のために送ることはしない）
     ///
     /// 登録した語は整形のときに外部へ送る。手で打った語は送らない約束なので、自動では登録せず候補にとどめる
     static func candidates(from texts: [String], typed: [String: Int], words: [DictionaryWord],
                            autoWords: [String], dismissed: [String]) -> [String] {
-        let known = knownWords(words, dismissed: dismissed + autoWords)
+        let common = verdicts.filter { !$0.value }.map(\.key)
+        let known = knownWords(words, dismissed: dismissed + autoWords + common)
         let counts = counts(in: texts).merging(typed, uniquingKeysWith: +).filter { typed[$0.key] != nil }
         return Array(frequent(counts, excluding: known).prefix(candidateLimit))
     }

@@ -9,12 +9,19 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var state = state
         ThemedScreen {
-            GlassHeader(title: "設定")
+            ScreenHeader(title: "設定")
         } content: {
             SectionTitle("話し方")
             TalkModePicker(selection: $state.talkMode)
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
+
+            SectionTitle("かな入力")
+            CardRow(title: "ライブ変換", divider: false) {
+                Toggle("", isOn: $state.liveConversionEnabled).labelsHidden().tint(Theme.accent)
+            }
+            .card(padding: 2)
+            SectionNote("打っている途中から漢字に変換して出し、長く打つと前の文節から自動で確定します。変換は端末内だけで行います")
 
             SectionTitle("移動中も録音")
             NavigationLink {
@@ -42,6 +49,11 @@ struct SettingsView: View {
                 CardRow(title: "話した文を整えて入力", divider: false) {
                     Toggle("", isOn: $state.polishEnabled).labelsHidden().tint(Theme.accent)
                 }
+                CardRow(title: "話しながら直す") {
+                    Toggle("", isOn: $state.livePolishEnabled).labelsHidden().tint(Theme.accent)
+                }
+                .disabled(!state.polishEnabled)
+                .opacity(state.polishEnabled ? 1 : 0.5)
                 NavigationLink {
                     APIKeyView()
                 } label: {
@@ -51,7 +63,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。本体アプリは、履歴によく出るカタカナ語と英字の語も送り、固有名詞かを判定して単語帳へ自動で登録します。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。\n「話しながら直す」をオンにすると、録音中も話の切れ目ごとに文字を送り、キーボードの帯に直した文を出します。送る回数が増えるので、利用料も増えます。\nキーボードで文を選んで「声で直す」を使うと、選んだ文（手で打った文も含みます）・話した指示・単語帳の単語を Anthropic の API へ送り、返ってきた文に置き換えます。使わない限り、選んだ文は送りません。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {
@@ -103,7 +115,7 @@ struct SettingsView: View {
             SectionNote("文字起こしは端末内だけで行います。モデルが無いとキーボードで音声入力できません")
 
             Text("kakitori \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                .font(.footnote)
+                .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
@@ -135,7 +147,7 @@ private struct TalkModePicker: View {
             selection = mode
         } label: {
             Text(title)
-                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .font(Theme.font(.subheadline, selected ? .bold : .regular))
                 .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(selected ? Theme.accent : .clear, in: .capsule)
@@ -194,7 +206,7 @@ private struct APIKeyView: View {
                     Text(error).foregroundStyle(Theme.danger)
                 }
             } footer: {
-                Text("キーはこの iPhone のキーチェーンに保存し、キーボードと共有します。画面やログには出しません。")
+                Text("キーはこの iPhone のキーチェーンに保存し、キーボードと共有します。画面やログには出しません。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
         }
@@ -232,7 +244,7 @@ private struct SetupGuideView: View {
                 step("iPhone の 設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオンにする")
                 step("別のアプリ（メモなど）で kakitori キーボードに切り替え、「話す」ボタンで録音する（使い方は設定の「話し方」で選ぶ）")
                 Text("このアプリを開いておく必要はありません（録音はキーボード内で行います）")
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
                     .padding(.horizontal, 6)
             }
@@ -258,7 +270,7 @@ private struct LicenseView: View {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
                     Text(paragraph)
-                        .font(.footnote)
+                        .font(Theme.font(.footnote))
                         .foregroundStyle(Theme.ink)
                 }
             }
@@ -287,7 +299,15 @@ private struct LogView: View {
             }
         }
         .overlay {
-            if lines.isEmpty { ContentUnavailableView("ログはありません", systemImage: "doc.plaintext") }
+            if lines.isEmpty {
+                ContentUnavailableView {
+                    Label {
+                        Text("ログはありません").font(Theme.font(.title3, .bold))
+                    } icon: {
+                        Image(systemName: "doc.plaintext")
+                    }
+                }
+            }
         }
         .toolbar {
             Button(copiedAt == nil ? "コピー" : "コピー済み") {
