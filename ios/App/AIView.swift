@@ -45,7 +45,7 @@ struct AIView: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.name).font(.headline).foregroundStyle(Theme.ink)
-                    Text("\(model.provider) ・ 話した文の整形").font(.footnote).foregroundStyle(Theme.subtext)
+                    Text("\(model.provider) ・ 文の整形と単語の判定").font(.footnote).foregroundStyle(Theme.subtext)
                 }
                 .padding(.vertical, 10)
                 CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }

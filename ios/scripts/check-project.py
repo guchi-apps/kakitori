@@ -8,7 +8,7 @@
 - API キーらしき文字列がソースに入っていない
 - サーバーで認識する API（音声が端末の外へ出る経路）が Swift に入っていない
 - キーボード拡張が認識モデルのダウンロードを始めない
-- 整形と「声で直す」のプロンプトが、評価した eval/prompts/ のファイルと同じ
+- 整形・「声で直す」・固有名詞の判定のプロンプトが、評価した eval/prompts/ のファイルと同じ
 
   python3 ios/scripts/check-project.py
 """
@@ -65,9 +65,9 @@ for path in IOS.rglob("*.swift"):
     if relative.parts[0] in {"Keyboard", "Shared"} and "assetInstallationRequest" in text:
         errors.append(f"キーボード拡張でモデルをダウンロードしようとしています: ios/{relative}")
 
-polisher = (IOS / "Keyboard" / "TextPolisher.swift").read_text(encoding="utf-8")
+polisher = (IOS / "Shared" / "TextPolisher.swift").read_text(encoding="utf-8")
 for constant, name in {"talkPrompt": "rules", "memoPrompt": "memo", "issuePrompt": "issue",
-                       "editPrompt": "edit"}.items():
+                       "editPrompt": "edit", "properPrompt": "proper"}.items():
     evaluated = (IOS.parent / "eval" / "prompts" / f"{name}.txt").read_text(encoding="utf-8").strip()
     embedded = re.search(rf'static let {constant} = """\n(.*?)\n[ \t]*"""', polisher, re.S)
     if not embedded or textwrap.dedent(embedded.group(1)).strip() != evaluated:
