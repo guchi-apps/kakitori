@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 単語帳。履歴によく出る単語は自動で登録し、間違っているものを消してもらう。キーボードが認識結果を直すのに使う
+/// 単語帳。履歴によく出る固有名詞は自動で登録し、間違っているものを消してもらう。キーボードが認識結果を直すのに使う
 struct DictionaryView: View {
     @Environment(AppState.self) private var state
     /// 追加・編集している単語
@@ -28,7 +28,7 @@ struct DictionaryView: View {
             } header: {
                 Text("自動で登録した単語（\(state.autoWords.count)）").font(Theme.font(.footnote))
             } footer: {
-                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の語です。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。").font(Theme.font(.footnote))
+                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の固有名詞です。整形がオンのとき、このアプリを開くと、よく出る語を Anthropic の API へ送って固有名詞かを判定します。漢字の固有名詞は自分で登録してください。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
 

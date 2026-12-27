@@ -87,6 +87,17 @@
 | 約 800 字 | 4.0 秒 | 3.5〜4.2 秒 |
 | 約 1600 字 | 8.8〜9.3 秒 | 3.6〜3.8 秒 |
 
+## 選んだ文を声で直す（#198）
+
+2026-12-27、[`prompts/edit.txt`](prompts/edit.txt)、[`cases-edit.jsonl`](cases-edit.jsonl) の 21 件 × 3 回、Claude Code 経由の Sonnet 5.6。ケースの `selection` が選んだ文、`input` が話した指示。
+
+- 正解を決めた 14 件は 42/42 で完全一致。必須・禁止語は 62/63 で、外れた 1 件は「これを」が「この文を」に替わったもの（意味は同じ）
+- 質問や命令に見える文を選んでも、答えたり従ったりしなかった。指示になっていない話（電話の受け答え、フィラーだけ、手元に無い情報が要る指示）は 9/9 で `<unclear>` を返した
+- 応答時間は中央値 0.77 秒、95% 0.96 秒。2,005 文字を全部書き直すと 9.7〜10.2 秒（3 回）だったので、待つ上限は整形より長くしている
+- 1 回で決めたプロンプトなので、ほかの案とは比べていない。実際の音声認識の結果でも確かめていない。単語帳は足さずに測った
+
+記録は [`results/20261227-1638-cases-edit.md`](results/20261227-1638-cases-edit.md)。
+
 ## OpenAI のモデル（品質だけの参考値）
 
 2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
@@ -156,6 +167,7 @@ API キーが無ければ、ログイン済みの Claude Code で呼べる。
 ```bash
 python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl --jobs 4
 python3 eval/run.py --models sonnet-cli --prompts issue --cases eval/cases-issue.jsonl --jobs 4
+python3 eval/run.py --models sonnet-cli --prompts edit --cases eval/cases-edit.jsonl --jobs 4
 ```
 
 `--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。`--cases eval/cases-long.jsonl` で長い入力を測る。結果は `eval/results/` に日時の名前で残る。

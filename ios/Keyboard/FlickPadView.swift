@@ -541,6 +541,8 @@ final class FlickPadView: UIView {
     private let closeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     /// 一覧を開いている間は隠すビュー
     private var coveredViews: [UIView] = []
+    /// 候補の帯に重ねる「選んだ文を声で直す」
+    let editButton = KeyboardView.makeEditStrip()
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
     private let spaceButton = SpaceKey(type: .system)
@@ -576,6 +578,19 @@ final class FlickPadView: UIView {
             modifyButton?.setTitle(composing ? "小゛゜" : "^_^", for: .normal)
             [spaceButton, returnButton, modifyButton].forEach { $0?.layoutIfNeeded() }
         }
+    }
+
+    /// 一覧を開く・閉じるボタンは、キーボードの角にあって押しにくいので、上端と右端の余白まで反応させる（#202）。
+    /// 下はすぐ削除キーなので、すき間の半分までにする
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let button = isExpanded ? closeButton : openButton
+        if !isHidden, isUserInteractionEnabled, alpha > 0.01, !button.isHidden {
+            let frame = button.convert(button.bounds, to: self)
+            let area = CGRect(x: frame.minX, y: bounds.minY,
+                              width: bounds.maxX - frame.minX, height: frame.maxY + 3 - bounds.minY)
+            if area.contains(point) { return button }
+        }
+        return super.hitTest(point, with: event)
     }
 
     private func setExpanded(_ expanded: Bool) {
@@ -679,6 +694,8 @@ final class FlickPadView: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         coveredViews = [bar, leftColumn] + middleColumns
+        editButton.addAction(UIAction { [weak self] _ in self?.send(.editSelection) }, for: .touchUpInside)
+        addSubview(editButton)
         for view in [candidateGrid, closeButton] {
             view.isHidden = true
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -694,10 +711,16 @@ final class FlickPadView: UIView {
             closeButton.leadingAnchor.constraint(equalTo: rightColumn.leadingAnchor),
             closeButton.trailingAnchor.constraint(equalTo: rightColumn.trailingAnchor),
 
+            editButton.topAnchor.constraint(equalTo: bar.topAnchor),
+            editButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            editButton.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            editButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+
             openButton.topAnchor.constraint(equalTo: bar.topAnchor),
             openButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             openButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            openButton.widthAnchor.constraint(equalToConstant: 44),
+            // 閉じるボタンと同じ幅にして、押せる範囲を広げる（#202）
+            openButton.widthAnchor.constraint(equalTo: rightColumn.widthAnchor),
             separator.leadingAnchor.constraint(equalTo: openButton.leadingAnchor),
             separator.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
             separator.widthAnchor.constraint(equalToConstant: 1),

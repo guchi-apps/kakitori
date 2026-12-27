@@ -27,6 +27,9 @@ final class AppState {
     var talkMode = TalkMode.current {
         didSet { TalkMode.current = talkMode }
     }
+    var liveConversionEnabled = LiveConversionSetting.isEnabled {
+        didSet { LiveConversionSetting.isEnabled = liveConversionEnabled }
+    }
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
@@ -106,6 +109,7 @@ final class AppState {
     func deleteAllHistory() {
         InputHistory.deleteAll()
         TypedWords.deleteAll()
+        WordDictionary.deleteVerdicts()
         entries = []
         refreshDictionary()
     }
@@ -122,6 +126,27 @@ final class AppState {
         hasTypedWords = !typed.isEmpty
         candidates = WordDictionary.candidates(from: texts, typed: typed, words: words,
                                                autoWords: autoWords, dismissed: dismissedWords)
+        judgeWords()
+    }
+
+    private var isJudgingWords = false
+
+    /// 履歴に何度も出る語のうち未判定のものを、固有名詞かどうか API で判定して単語帳を作り直す。
+    /// 整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
+    private func judgeWords() {
+        guard !isJudgingWords, polishEnabled, let apiKey = APIKeyStore.read() else { return }
+        let unjudged = WordDictionary.unjudgedWords(in: entries.map(\.text))
+        guard !unjudged.isEmpty else { return }
+        isJudgingWords = true
+        Task {
+            let proper = try? await TextPolisher.properNouns(in: unjudged, apiKey: apiKey)
+            isJudgingWords = false
+            refreshAIUsage()
+            guard let proper else { return }
+            // 待つ間に履歴を消していたら、その語の判定は残らない
+            WordDictionary.recordVerdicts(unjudged, proper: proper, history: entries.map(\.text))
+            refreshDictionary()
+        }
     }
 
     /// 同じ ID があれば置き換え、無ければ足す。
