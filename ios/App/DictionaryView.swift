@@ -48,7 +48,7 @@ struct DictionaryView: View {
             } header: {
                 Text("自動で登録した単語（\(state.autoWords.count)）").font(Theme.font(.footnote))
             } footer: {
-                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の固有名詞です。整形がオンのとき、このアプリを開くと、よく出る語を Anthropic の API へ送って固有名詞かを判定します。漢字の固有名詞は自分で登録してください。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。").font(Theme.font(.footnote))
+                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の固有名詞です。整形がオンのとき、このアプリを開くと、よく出る語を Anthropic の API へ送って固有名詞かを判定します（ホームの案内を確認した後）。整形がオフか API キーが未設定の間は判定しないため、新しい単語は自動では増えません。漢字の固有名詞は自分で登録してください。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
 

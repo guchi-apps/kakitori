@@ -1,0 +1,39 @@
+name: Claude PR Repair
+
+# Issue に紐づかない PR（版上げの PR・develop から main へのリリース PR）が CI 失敗や競合で
+# 止まったとき、Claude Code が直す（#223）。
+# **本体は guchi-apps/issue-deck の reusable-claude-pr-repair.yml で、ここは薄い caller。**
+# `uses:` のタグと `prompts-ref` は必ず同じ値にする。
+#
+# IssueDeck の画面のボタンと巡回が起動する（workflow_dispatch だけ）。
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "対象のPull Request番号"
+        required: true
+        type: string
+      mode:
+        description: "修復の種類"
+        required: true
+        type: choice
+        options:
+          - ci
+          - conflict
+
+jobs:
+  pr-repair:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-pr-repair.yml@workflows/v61
+    with:
+      pr-number: ${{ inputs.pr_number }}
+      mode: ${{ inputs.mode }}
+      verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が無ければ先に `python3 -m pip install pyyaml`）を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
+      # 上の uses: と同じタグを指定する。片方だけ上げると新しいワークフローで古いプロンプトが使われる。
+      prompts-ref: workflows/v61
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write
