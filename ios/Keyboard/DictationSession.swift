@@ -171,7 +171,7 @@ final class DictationSession {
         endNotice = nil
         phase = .opening
         remoteRequestedAt = Date()
-        remoteTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        remoteTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollRemote() }
         }
     }
