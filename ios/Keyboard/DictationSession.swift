@@ -171,6 +171,7 @@ final class DictationSession {
             guard !isOffScreen else { return }
             logOffScreenAudio()
             guard let deadline = offScreenDeadline else { return }
+            if phase != .idle, isTakenOver { return abandon() }
             if Date() < deadline {
                 offScreenDeadline = nil
             } else if phase == .opening || phase == .recording {
@@ -193,6 +194,17 @@ final class DictationSession {
         offScreenTimer = nil
         keepsResult = true
         endCapture()
+    }
+
+    /// 移った先のキーボードは別のプロセスで立ち上がることがあり、文を引き継いで自分の録音を始める（#153）。
+    /// そのとき `DictationDraft` は新しい番号に替わるか、入力・破棄されて無くなる
+    private var isTakenOver: Bool { DictationDraft.current?.id != draftID }
+
+    /// 引き継がれた録音を捨てる。続けると、マイクと音声認識を二重に使い、戻ったときに同じ文を二度入れてしまう
+    private func abandon() {
+        SharedLog.add("web", "別のキーボードが文を引き継いだため録音を終える")
+        offScreenDeadline = nil
+        finish(.ended(notice: nil))
     }
 
     /// 背面で録音が続いたかを実機で確かめるための記録。本文は残さない
@@ -380,7 +392,10 @@ final class DictationSession {
         // 拡張が止められていた間は音声も届かない。その時間は数えない
         if now.timeIntervalSince(lastTickAt) > 3 { watchFrom = now }
         lastTickAt = now
-        guard !isOffScreen else { return }
+        guard !isOffScreen else {
+            if isTakenOver { abandon() }
+            return
+        }
         func elapsed(since date: Date) -> TimeInterval { now.timeIntervalSince(max(date, watchFrom)) }
 
         switch phase {
@@ -489,6 +504,8 @@ final class DictationSession {
 
     /// 録音と文字起こしを片付けて idle に戻し、画面へ結果を伝える
     private func finish(_ outcome: Outcome) {
+        // 移った先が別のプロセスだと、この画面へは戻らないので、ここでも残す
+        logOffScreenAudio()
         finalizeTimer?.invalidate()
         finalizeTimer = nil
         offScreenTimer?.invalidate()
