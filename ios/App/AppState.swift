@@ -39,7 +39,6 @@ final class AppState {
             // 残さない設定にしたら、手で打った語の記録も持たない
             if !historyEnabled {
                 TypedWords.deleteAll()
-                WordDictionary.deleteVerdicts()
                 refreshDictionary()
             }
         }
