@@ -9,7 +9,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。方針は `merge-policy: relaxed`（ほかのリポジトリと同じ。#63）。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR は必ず AI レビューにかかるが、それだけでは止まらない。AI レビューで要確認・要修正になった PR は人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる。本番（main）へは IssueDeck の公開画面で人が公開したときだけ入る
 - `main` へ入ると `.github/workflows/ios-testflight.yml` が GitHub の macOS ランナーでビルドし、TestFlight の内部テストグループへ配布する（iPhone は TestFlight の自動アップデートで入れ替わる）。初期設定（App Store Connect へのアプリ登録・内部グループ）は #3。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh`
 - Xcode は ITMS-90725（2027年4月以降は iOS 27 SDK＝Xcode 27 以降でないと TestFlight へ上げられない。#72）に備え、リポジトリ変数 `KAKITORI_XCODE_VERSION`（例 `27.0`）で切り替えられる。ランナーのイメージに Xcode 27 が入ったら設定し、Mac mini も `xcode-select` で上げる
-- アプリアイコン（`ios/App/Assets.xcassets`）は仮のもの。TestFlight へ上げるのに要るので消さない
+- アプリアイコン（`ios/App/Assets.xcassets`）は山吹地に「声の波と入力カーソル」（#208）。TestFlight へ上げるのに要るので消さない
 
 ## リリース
 
@@ -47,7 +47,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `LivePolisher.swift` — 録音中に、話の切れ目（0.8秒）か60文字たまるごとに全文を整え、帯に出す（整えた文は通常の色、まだの続きは灰色。#195）。入力欄には止めるまで入れない。止めたときの文が整え済みならそれを入力し、違えば全文を整え直す。画面外では送らない。設定の「話しながら直す」でオフにできる。間隔の値は仮で、体感・利用料・メモリは実機で未確認
   - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
-  - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
+  - `Theme.swift` — 色（無地の白・黒に山吹）・書体・見出し・カード。見た目はここに寄せる（#208）。文字は同梱の LINE Seed JP（`App/Fonts/`。`project.yml` の `UIAppFonts` に登録）で、`Theme.font(_:_:)` で指定する。標準の `.font(.footnote)` などは iOS の書体になるので使わない。List・Form の見出しと補足も明示する。キーボードはメモリを増やさないため iOS 標準の書体のまま
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 4画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
