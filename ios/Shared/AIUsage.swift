@@ -35,7 +35,7 @@ struct AITokens: Codable, Equatable {
     }
 }
 
-/// 日ごと・モデルごとの API の使用量。キーボードが書き、本体アプリが読む。文の内容は持たない。
+/// 日ごと・モデルごとの API の使用量。キーボード（整形）と本体アプリ（単語の判定）が書き、本体アプリが読む。文の内容は持たない。
 /// 金額は記録せず、表示するときに単価から計算する
 enum AIUsage {
     private static let key = "aiUsage"
