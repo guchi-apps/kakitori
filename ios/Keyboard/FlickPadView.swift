@@ -14,10 +14,6 @@ struct FlickKey {
          row("、。?!", "、。？！…")],
     ]
 
-    /// 記号の面にタップ用で並べる文字
-    static let symbols = ("@#$%&*+−=/\\|_~^:;!?.,'\"`()[]{}<>¥€£、。・…「」『』【】（）！？〜※〒○×△□☆★♪→←↑↓")
-        .map(String.init)
-
     /// 数字・記号のキー。左の列から順
     static let number: [[FlickKey]] = [
         [row("1", "1@#&_"), row("4", "4*・|\\"), row("7", "7:;「」"), row("()[]", "()[]")],
@@ -38,13 +34,17 @@ final class FlickButton: UIControl {
 
     let key: FlickKey
     private let label = UILabel()
+    /// 数字の下に並べる、左・上・右・下へフリックすると入る記号
+    private let hintLabel = UILabel()
+    /// `label` と `hintLabel` を重ねて中央に置く
+    private let face = UIStackView()
     private var start = CGPoint.zero
     private var direction = 0
     private var isActive = false
     private var bubble: FlickBubbleView?
     private static let threshold: CGFloat = 18
 
-    init(key: FlickKey) {
+    init(key: FlickKey, showsHint: Bool) {
         self.key = key
         super.init(frame: .zero)
         backgroundColor = KeyboardView.keyColor
@@ -57,11 +57,23 @@ final class FlickButton: UIControl {
         label.font = .systemFont(ofSize: key.title.count > 1 ? 17 : 22)
         label.textColor = .label
         label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        hintLabel.text = key.characters.dropFirst().joined(separator: " ")
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textColor = .label
+        hintLabel.alpha = 0.8
+        hintLabel.textAlignment = .center
+        hintLabel.isHidden = !showsHint
+        face.addArrangedSubview(label)
+        face.addArrangedSubview(hintLabel)
+        face.axis = .vertical
+        face.alignment = .center
+        // 触れた位置がこのビューになると、キーがタッチを追えない
+        face.isUserInteractionEnabled = false
+        face.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(face)
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            face.centerXAnchor.constraint(equalTo: centerXAnchor),
+            face.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         isAccessibilityElement = true
         accessibilityLabel = key.title
@@ -137,11 +149,12 @@ final class FlickButton: UIControl {
         guard direction > 0, key.characters.indices.contains(direction) else {
             backgroundColor = .systemBlue
             label.textColor = .white
-            label.isHidden = false
+            hintLabel.textColor = .white
+            face.isHidden = false
             return
         }
         backgroundColor = KeyboardView.functionKeyColor
-        label.isHidden = true
+        face.isHidden = true
         var container: UIView = self
         while let parent = container.superview, !(container is FlickPadView) { container = parent }
         let view = FlickBubbleView(character: key.characters[direction], direction: direction,
@@ -155,7 +168,8 @@ final class FlickButton: UIControl {
         bubble = nil
         backgroundColor = KeyboardView.keyColor
         label.textColor = .label
-        label.isHidden = false
+        hintLabel.textColor = .label
+        face.isHidden = false
     }
 }
 
@@ -256,8 +270,6 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     static let height: CGFloat = 38
     private static let rowHeight: CGFloat = 42
     var onSelect: ((Int) -> Void)?
-    /// 一覧の 1 段に並べる数。nil なら文字の幅で詰める
-    var columns: Int?
 
     private var texts: [String] = []
     private var selected: Int?
@@ -319,8 +331,7 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     }
 
     private func width(at index: Int) -> CGFloat {
-        if let columns { return floor(bounds.width / CGFloat(columns)) }
-        return ceil((texts[index] as NSString).size(withAttributes: [.font: font]).width) + Cell.inset * 2
+        ceil((texts[index] as NSString).size(withAttributes: [.font: font]).width) + Cell.inset * 2
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -432,10 +443,9 @@ private final class FilledRowsLayout: UICollectionViewLayout {
     }
 }
 
-/// フリックの面（かな、または数字・記号）と記号の面。上が変換候補の帯、下が 5 列 × 4 段のキー。
-/// 記号の面は、中の 3 列の代わりに、タップで入れる記号の一覧を出す
+/// フリックの面（かな、または数字・記号）。上が変換候補の帯、下が 5 列 × 4 段のキー
 final class FlickPadView: UIView {
-    enum Kind { case kana, number, symbol }
+    enum Kind { case kana, number }
 
     var onAction: ((KeyAction) -> Void)?
     var onSelectCandidate: ((Int) -> Void)?
@@ -535,27 +545,15 @@ final class FlickPadView: UIView {
         let keys: [[FlickKey]] = switch kind {
         case .kana: FlickKey.kana
         case .number: FlickKey.number
-        case .symbol: []
         }
         let columns = keys.map { $0.map(makeFlickButton) }
 
         let voice = functionKey(" 声") { .switchFace(.voice) }
         voice.setImage(UIImage(systemName: "mic.fill"), for: .normal)
         voice.accessibilityLabel = "声の入力"
-        // かな・数字の面は、2 段目を半分ずつにして記号の面への切り替えを置く
-        let first: UIView
-        if kind == .symbol {
-            first = functionKey("かな") { .switchFace(.kana) }
-        } else {
-            let other = kind == .kana
-                ? functionKey("123") { .switchFace(.number) }
-                : functionKey("かな") { .switchFace(.kana) }
-            let symbol = functionKey("記号") { .switchFace(.symbol) }
-            for button in [other, symbol] { button.titleLabel?.font = .systemFont(ofSize: 13) }
-            let pair = row([other, symbol])
-            pair.spacing = 3
-            first = pair
-        }
+        let other = kind == .kana
+            ? functionKey("123") { .switchFace(.number) }
+            : functionKey("かな") { .switchFace(.kana) }
         let abc = functionKey("ABC") { .switchFace(.alphabet) }
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.accessibilityLabel = "次のキーボード"
@@ -582,15 +580,13 @@ final class FlickPadView: UIView {
             modifyButton = modify
             middle[0].append(modify)
         }
-        let leftColumn = column([voice, first, abc, cursorRow])
-        let symbolArea = UIView()
-        let middleColumns = kind == .symbol ? [symbolArea] : middle.map { column($0) }
+        let leftColumn = column([voice, other, abc, cursorRow])
+        let middleColumns = middle.map { column($0) }
         let rightColumn = UIStackView(arrangedSubviews: [delete, spaceButton, returnButton])
         rightColumn.axis = .vertical
         rightColumn.spacing = 6
 
         let grid = row([leftColumn] + middleColumns + [rightColumn])
-        if kind == .symbol { grid.distribution = .fill }
         let stack = UIStackView(arrangedSubviews: [bar, grid])
         stack.axis = .vertical
         stack.spacing = 6
@@ -634,31 +630,8 @@ final class FlickPadView: UIView {
             candidateBar.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             candidateBar.trailingAnchor.constraint(equalTo: openButton.leadingAnchor),
         ])
-        if kind == .symbol { buildSymbolList(in: symbolArea, stack: stack, sideColumns: (leftColumn, rightColumn)) }
         KeyFeedback.attach(in: self)
         showCandidates([], selected: nil, composing: false)
-    }
-
-    /// 記号の一覧を、帯の高さも使って中の 3 列の場所に重ねる
-    private func buildSymbolList(in area: UIView, stack: UIView, sideColumns: (left: UIView, right: UIView)) {
-        let list = CandidateBar(grid: true)
-        list.columns = 5
-        list.onSelect = { [weak self, weak list] in
-            if let list { KeyFeedback.press(list) }
-            self?.send(.text(FlickKey.symbols[$0]))
-        }
-        list.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(list)
-        NSLayoutConstraint.activate([
-            // ほかの面とキーの幅を揃える（中の 3 列ぶん＝左の列 3 つと隙間 2 つ）
-            area.widthAnchor.constraint(equalTo: sideColumns.left.widthAnchor, multiplier: 3, constant: 12),
-            sideColumns.right.widthAnchor.constraint(equalTo: sideColumns.left.widthAnchor),
-            list.topAnchor.constraint(equalTo: stack.topAnchor),
-            list.bottomAnchor.constraint(equalTo: stack.bottomAnchor),
-            list.leadingAnchor.constraint(equalTo: area.leadingAnchor),
-            list.trailingAnchor.constraint(equalTo: area.trailingAnchor),
-        ])
-        list.show(FlickKey.symbols, selected: nil)
     }
 
     private func cursorKey(_ title: String, offset: Int) -> UIButton {
@@ -672,7 +645,8 @@ final class FlickPadView: UIView {
     }
 
     private func makeFlickButton(_ key: FlickKey) -> UIView {
-        let button = FlickButton(key: key)
+        // 数字の無いキー（()[] と .,-/）は、表示の並びがそのまま入る記号を表す
+        let button = FlickButton(key: key, showsHint: kind == .number && key.title.count == 1)
         button.onBegin = { [weak self, weak button] in
             if self?.activeKey !== button { self?.activeKey?.commit() }
             self?.activeKey = button

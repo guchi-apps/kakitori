@@ -28,7 +28,6 @@ final class KeyboardViewController: UIInputViewController {
     private let keyboardView = KeyboardView()
     private let kanaPad = FlickPadView(kind: .kana)
     private let numberPad = FlickPadView(kind: .number)
-    private let symbolPad = FlickPadView(kind: .symbol)
     private let alphabetView = AlphabetKeyboardView(kind: .letters)
     private let alphabetNumberView = AlphabetKeyboardView(kind: .number)
     private let composer = KanaComposer()
@@ -165,7 +164,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetView.globeButton,
                        alphabetNumberView.globeButton] {
             button.isHidden = !needsInputModeSwitchKey
         }
@@ -206,7 +205,6 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.isHidden = face != .voice
         kanaPad.isHidden = face != .kana
         numberPad.isHidden = face != .number
-        symbolPad.isHidden = face != .symbol
         alphabetView.isHidden = face != .alphabet
         if face == .alphabetNumber, alphabetNumberView.isHidden { alphabetNumberView.showFirstPage() }
         alphabetNumberView.isHidden = face != .alphabetNumber
@@ -223,7 +221,7 @@ final class KeyboardViewController: UIInputViewController {
         // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
         if face == .voice { composer.releaseConverter() }
         showFace(face)
-        if ![.number, .symbol, .alphabetNumber].contains(face) { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+        if ![.number, .alphabetNumber].contains(face) { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
     }
 
     private func perform(_ action: KeyAction) {
@@ -867,7 +865,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let root = inputView else { return }
         root.allowsSelfSizing = true
 
-        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView, alphabetNumberView] {
+        for view in [keyboardView, kanaPad, numberPad, alphabetView, alphabetNumberView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
             NSLayoutConstraint.activate([
@@ -892,13 +890,12 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetView.globeButton,
                        alphabetNumberView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }
-        symbolPad.onAction = { [weak self] in self?.perform($0) }
         alphabetView.onAction = { [weak self] in self?.perform($0) }
         alphabetNumberView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }

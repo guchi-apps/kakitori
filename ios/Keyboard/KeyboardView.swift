@@ -2,7 +2,7 @@ import UIKit
 
 /// キーボードの面。最後に使った面を覚えて、次に開いたときに出す
 enum KeyboardFace: String {
-    case voice, kana, alphabet, number, symbol
+    case voice, kana, alphabet, number
     /// 英字配列の数字・記号
     case alphabetNumber
 }
