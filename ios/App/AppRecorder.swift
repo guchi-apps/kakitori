@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import Speech
+import UIKit
 
 /// 本体アプリでの録音（#160・試験中）。前面で待機を始めて PiP の小窓を出しておくと、
 /// キーボードの合図で、バックグラウンドからマイクを開いて文字起こしする。マイクは話している間だけ開く。
@@ -24,6 +25,10 @@ final class AppRecorder {
     @ObservationIgnored private var limitTimer: Timer?
     @ObservationIgnored private var finalizeTimer: Timer?
     @ObservationIgnored private var savedAt = Date.distantPast
+    // 移っている間も声が届いているかの記録。5 秒ごとに、受け取った長さ・音の大きさ・認識の文字数を残す
+    @ObservationIgnored private var meter: Timer?
+    @ObservationIgnored private var heardSamples = 0
+    @ObservationIgnored private var peakLevel: Float = 0
     private let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
 
     private init() {
@@ -162,6 +167,8 @@ final class AppRecorder {
                                  let recorder = AppRecorder.shared
                                  guard recorder.transcriber === transcriber else { return }
                                  transcriber?.append(data)
+                                 recorder.heardSamples += data.count / 2
+                                 recorder.peakLevel = max(recorder.peakLevel, level)
                                  recorder.state?.level = level
                                  if Date().timeIntervalSince(recorder.savedAt) > 0.08 { recorder.publish() }
                              })
@@ -173,6 +180,10 @@ final class AppRecorder {
             return finish(text: "", notice: "本体アプリでマイクを開けませんでした")
         }
         isRecording = true
+        (heardSamples, peakLevel) = (0, 0)
+        meter = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.logAudio() }
+        }
         limitTimer = Timer.scheduledTimer(withTimeInterval: Self.limit, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.finishRecording() }
         }
@@ -203,6 +214,9 @@ final class AppRecorder {
     private func closeMicrophone() {
         limitTimer?.invalidate()
         limitTimer = nil
+        if meter != nil { logAudio() }
+        meter?.invalidate()
+        meter = nil
         microphone?.inputNode.removeTap(onBus: 0)
         microphone?.stop()
         microphone = nil
@@ -221,6 +235,15 @@ final class AppRecorder {
         publish()
         state = nil
         SharedLog.add("app", "録音終了（\(text.count)文字）")
+    }
+
+    /// 本文は残さない
+    private func logAudio() {
+        let place = UIApplication.shared.applicationState == .active ? "前面" : "背面"
+        SharedLog.add("app", String(format: "音声 %.1f秒 rms最大=%.3f 認識%d文字（%@ pip=%@）",
+                                    Double(heardSamples) / format.sampleRate, peakLevel, state?.text.count ?? 0,
+                                    place, PiPController.shared.isActive ? "true" : "false"))
+        (heardSamples, peakLevel) = (0, 0)
     }
 
     private func publish() {
