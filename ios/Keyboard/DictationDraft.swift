@@ -60,8 +60,12 @@ struct DictationDraft: Codable {
 
     // MARK: - ファイル
 
-    /// 話した内容を iCloud などのバックアップに載せないために、専用のフォルダを対象外にしてその中に置く
     private static var fileURL: URL? {
+        directory?.appendingPathComponent("draft.json")
+    }
+
+    /// 話した内容を iCloud などのバックアップに載せないために、専用のフォルダを対象外にしてその中に置く
+    static var directory: URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         let directory = support.appendingPathComponent("Draft", isDirectory: true)
@@ -75,6 +79,6 @@ struct DictationDraft: Codable {
                 return nil
             }
         }
-        return directory.appendingPathComponent("draft.json")
+        return directory
     }
 }

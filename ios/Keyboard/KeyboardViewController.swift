@@ -59,6 +59,10 @@ final class KeyboardViewController: UIInputViewController {
     private var lastHistoryID: UUID?
     /// 直前の入力が試し書きのものか。試し書きの文は履歴にも集計にも残さない
     private var lastIsTest = false
+    /// 「コピー」の対象。`lastInserted` と違い、打鍵や画面の開き直しでは忘れない（#168）
+    private var copyable: LastInput?
+    /// いまの `copyable`（保留中の文があればそちら）をコピー済みか
+    private var didCopy = false
     /// かなの変換・英字の語を、試し書きで始めたか。記録の時点では画面が閉じていることがあるので、始めた時点で決める
     private var composingIsTest = false
     private var typedIsTest = false
@@ -110,6 +114,8 @@ final class KeyboardViewController: UIInputViewController {
         talkMode = TalkMode.current
         notice = nil
         session.syncAppRecording()
+        copyable = LastInput.load()
+        didCopy = false
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
         if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()
@@ -139,6 +145,8 @@ final class KeyboardViewController: UIInputViewController {
         insertPendingRaw()
         lastInserted = nil
         restorableRaw = nil
+        // 試し書きの文はファイルに置いていないので、画面を閉じたら忘れる
+        copyable = nil
         wantsResume = false
         // 録音は止めない。別のアプリや入力欄へ移っても続け、次に出た画面が引き継ぐ
         session.release(self)
@@ -350,6 +358,7 @@ final class KeyboardViewController: UIInputViewController {
         notice = nil
         lastInserted = nil
         restorableRaw = nil
+        didCopy = false
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
         session.start()
@@ -438,6 +447,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         lastInserted = nil
         restorableRaw = nil
+        didCopy = false
         finishSession(notice: "入力先が変わったため、まだ入力していません")
     }
 
@@ -458,7 +468,38 @@ final class KeyboardViewController: UIInputViewController {
         DictationDraft.remove(draftID)
         lastInserted = text
         restorableRaw = text == raw ? nil : raw
+        // フィラーだけで何も入れなかったときは、前の文を残す
+        if !text.isEmpty { keepForCopy(text, isTest: isTest) }
         finishSession(notice: notice)
+    }
+
+    // MARK: - コピー
+
+    /// 直前の入力として持つ。試し書きの文はファイルに残さず、前の文のファイルも消す
+    private func keepForCopy(_ text: String, isTest: Bool) {
+        let input = LastInput(text: text)
+        copyable = input
+        didCopy = false
+        if isTest { LastInput.remove() } else { input.save() }
+    }
+
+    /// まだ入力していない文があればそれを、なければ直前の入力をコピーする
+    private var copyText: String? {
+        // 整形まで済んでいない保留の文は、入力するときと同じく単語帳で直す
+        if let draft = heldDraft {
+            return draft.text ?? WordDictionary.apply(draft.raw, words: WordDictionary.words)
+        }
+        guard let copyable, !copyable.isExpired else { return nil }
+        return copyable.text
+    }
+
+    @objc private func copyTapped() {
+        // 期限切れで何も無ければ、表示を合わせ直すだけ
+        guard hasFullAccess, let text = copyText else { return render() }
+        UIPasteboard.general.string = text
+        didCopy = true
+        notice = "コピーしました。欄をタップして貼り付けてください"
+        render()
     }
 
     /// 録音していないときに、案内を出してアイドルの表示にする
@@ -473,6 +514,10 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func undoTapped() {
         if heldDraft != nil {
             DictationDraft.remove()
+            // 破棄した後に、それより前の文をコピーの対象に戻さない
+            copyable = nil
+            LastInput.remove()
+            didCopy = false
             notice = "破棄しました"
             return render()
         }
@@ -519,6 +564,7 @@ final class KeyboardViewController: UIInputViewController {
                 InputHistory.revertToRaw(lastHistoryID, from: text, to: raw)
             }
             lastInserted = raw
+            keepForCopy(raw, isTest: lastIsTest)
             notice = "認識結果に戻しました"
         } else {
             lastInserted = nil
@@ -673,6 +719,10 @@ final class KeyboardViewController: UIInputViewController {
                 keyboardView.showBand(notice, style: .hint)
             } else if let draft {
                 keyboardView.showBand(draft.text ?? draft.raw, style: .settled)
+            } else if let text = copyText {
+                // 帯は末尾が見えるので、冒頭だけにして渡す
+                let head = text.prefix(24).split(whereSeparator: \.isNewline).joined(separator: " ")
+                keyboardView.showBand("直前の入力：\(head)\(text.count > 24 ? "…" : "")", style: .settled)
             } else {
                 keyboardView.showBand(guide, style: .hint)
             }
@@ -709,10 +759,18 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.kanaButton.isEnabled = phase == .idle
         keyboardView.alphabetButton.isEnabled = phase == .idle
         let holding = phase == .idle && heldDraft != nil
-        keyboardView.undoButton.configuration?.title = holding ? "破棄" : "取り消し"
-        keyboardView.undoButton.configuration?.image = UIImage(systemName: holding ? "trash" : "arrow.uturn.backward")
+        KeyboardView.setBandButton(keyboardView.undoButton, title: holding ? "破棄" : "取消",
+                                   symbol: holding ? "trash" : "arrow.uturn.backward",
+                                   label: holding ? "破棄" : "取り消し")
         keyboardView.undoButton.isEnabled = holding || (phase == .idle && lastInserted?.isEmpty == false)
-        keyboardView.restoreButton.configuration?.title = holding ? "ここに入力" : "認識結果に戻す"
+        KeyboardView.setBandButton(keyboardView.restoreButton, title: holding ? "入力" : "原文",
+                                   symbol: holding ? "text.insert" : "waveform",
+                                   label: holding ? "ここに入力" : "認識結果に戻す")
+        KeyboardView.setBandButton(keyboardView.copyButton, title: didCopy ? "済み" : "コピー",
+                                   symbol: didCopy ? "checkmark" : "doc.on.doc",
+                                   label: didCopy ? "コピーしました" : "コピー")
+        keyboardView.copyButton.configuration?.baseForegroundColor = didCopy ? .systemGreen : .label
+        keyboardView.copyButton.isHidden = phase != .idle || !hasFullAccess || copyText == nil
         keyboardView.restoreButton.isHidden = phase != .idle || (!holding && restorableRaw == nil)
     }
 
@@ -747,6 +805,7 @@ final class KeyboardViewController: UIInputViewController {
         mic.addTarget(self, action: #selector(micTouchUpInside), for: .touchUpInside)
         mic.addTarget(self, action: #selector(micReleased), for: [.touchUpOutside, .touchCancel])
 
+        keyboardView.copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,

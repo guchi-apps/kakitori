@@ -43,6 +43,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
+  - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
   - `TextPolisher.swift` — 認識結果を Claude API で整える。プロンプトは `eval/prompts/rules.txt` と同じ文面（`check-project.py` が点検する）
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる

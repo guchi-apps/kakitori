@@ -74,7 +74,7 @@ struct SettingsView: View {
                 .opacity(state.entries.isEmpty && !state.hasTypedWords ? 0.5 : 1)
             }
             .card(padding: 2)
-            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。オフにすると語と回数は消え、ホームの文字数と回数だけを数えます。")
+            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。オフにすると語と回数は消え、ホームの文字数と回数だけを数えます。直前に音声で入力した文は、この設定に関係なく、キーボードの「コピー」用に10分間だけ持ちます（過ぎた分は次にキーボードを開いたときに消します）。")
 
             SectionTitle("準備")
             VStack(spacing: 0) {
