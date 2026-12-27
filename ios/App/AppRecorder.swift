@@ -13,6 +13,8 @@ final class AppRecorder {
 
     private static let limit: TimeInterval = 5 * 60
 
+    private static let autoKey = "appRecordingAuto"
+
     private(set) var isStandingBy = false
     private(set) var isRecording = false
     private(set) var message: String?
@@ -60,6 +62,17 @@ final class AppRecorder {
 
     // MARK: - 待機
 
+    /// 一度「待機を始める」を押したら、アプリを開くたびに待機する。「待機を終える」でやめる
+    func resumeStandbyIfWanted() {
+        if UserDefaults.standard.bool(forKey: Self.autoKey) { startStandby() }
+    }
+
+    /// 「待機を終える」ボタン
+    func turnOff() {
+        UserDefaults.standard.set(false, forKey: Self.autoKey)
+        stopStandby()
+    }
+
     /// 前面で呼ぶこと（PiP は前面からしか始められない）
     func startStandby() {
         guard !isStandingBy else { return }
@@ -75,6 +88,7 @@ final class AppRecorder {
             return SharedLog.add("app", "待機を始められない: \(error.localizedDescription)")
         }
         isStandingBy = true
+        UserDefaults.standard.set(true, forKey: Self.autoKey)
         AppRecording.beat()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in AppRecording.beat() }
         PiPController.shared.start()

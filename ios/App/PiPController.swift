@@ -184,12 +184,15 @@ extension PiPController: AVPictureInPictureControllerDelegate {
         SharedLog.add("pip", "PiP 開始失敗: \(ns.domain) \(ns.code)")
     }
 
-    /// 利用者が小窓を閉じたら、待機も終える
+    /// 利用者が小窓を閉じたら、待機も終える。アプリを前面に戻すと iOS が小窓を閉じるので、そのときは続ける
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         SharedLog.add("pip", "PiP 終了")
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                if PiPController.shared.controller === controller { AppRecorder.shared.stopStandby() }
+                if PiPController.shared.controller === controller,
+                   UIApplication.shared.applicationState == .background {
+                    AppRecorder.shared.stopStandby()
+                }
             }
         }
     }
