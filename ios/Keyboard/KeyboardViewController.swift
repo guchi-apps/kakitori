@@ -104,6 +104,7 @@ final class KeyboardViewController: UIInputViewController {
         session.claim(self, hostView: inputView)
         talkMode = TalkMode.current
         notice = nil
+        session.syncAppRecording()
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
         if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()

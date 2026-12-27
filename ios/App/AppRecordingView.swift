@@ -1,0 +1,34 @@
+import SwiftUI
+
+/// 移動中も録音する方式（#160・試験中）の開始と停止
+struct AppRecordingView: View {
+    private let recorder = AppRecorder.shared
+    @State private var kind = PiPController.shared.kind
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("小窓の種類", selection: $kind) {
+                    ForEach(PiPController.Kind.allCases) { Text($0.label).tag($0) }
+                }
+                .disabled(recorder.isStandingBy)
+                LabeledContent("状態", value: recorder.isRecording ? "録音中" : recorder.isStandingBy ? "待機中" : "停止中")
+                if recorder.isStandingBy {
+                    Button("待機を終える", role: .destructive) { recorder.stopStandby() }
+                } else {
+                    Button("待機を始める") { recorder.startStandby() }
+                }
+                if let message = recorder.message {
+                    Text(message).foregroundStyle(Theme.danger)
+                }
+                PiPSourceView().frame(height: 90).clipShape(.rect(cornerRadius: 8))
+            } footer: {
+                Text("待機を始めてから別のアプリへ移り、kakitori キーボードで話します。待機中は、別のアプリや入力欄へ移っても録音が続きます。小窓は画面の端へ寄せて隠せます。閉じると待機も終わります。")
+            }
+            .listRowBackground(Theme.card)
+        }
+        .onChange(of: kind) { _, new in PiPController.shared.kind = new }
+        .tint(Theme.tint)
+        .themedSubpage("移動中も録音（試験中）")
+    }
+}
