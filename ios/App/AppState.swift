@@ -49,6 +49,11 @@ final class AppState {
         didSet { UserDefaults.standard.set(historyNoticeSeen, forKey: "historyNoticeSeen") }
     }
 
+    /// 自動で登録した語を整形で送る案内を見たか。上の案内を閉じ済みの人にも一度だけ知らせる
+    var autoWordsNoticeSeen = UserDefaults.standard.bool(forKey: "autoWordsNoticeSeen") {
+        didSet { UserDefaults.standard.set(autoWordsNoticeSeen, forKey: "autoWordsNoticeSeen") }
+    }
+
     private(set) var hasAPIKey = false
     private(set) var micGranted = false
     private(set) var speechGranted = false

@@ -24,7 +24,12 @@ struct HomeView: View {
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
 
-            if state.historyEnabled && !state.historyNoticeSeen { HistoryNoticeCard() }
+            if state.historyEnabled && !state.historyNoticeSeen {
+                HistoryNoticeCard()
+            } else if !state.autoWords.isEmpty && !state.autoWordsNoticeSeen {
+                // 履歴を残さない設定でも、前の履歴から登録した語があれば知らせる
+                AutoWordsNoticeCard()
+            }
 
             if pending > 0 { SetupCard() }
 
@@ -231,10 +236,39 @@ private struct HistoryNoticeCard: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
-                Button("わかった") { state.historyNoticeSeen = true }
+                Button("わかった") { close() }
                     .buttonStyle(AccentButtonStyle())
                 Button("設定を開く") {
-                    state.historyNoticeSeen = true
+                    close()
+                    state.tab = .settings
+                }
+                .buttonStyle(AccentButtonStyle(prominent: false))
+            }
+        }
+        .card(padding: 14)
+    }
+
+    /// この案内は単語の送信にも触れているので、そちらの案内も見たことにする
+    private func close() {
+        state.historyNoticeSeen = true
+        state.autoWordsNoticeSeen = true
+    }
+}
+
+private struct AutoWordsNoticeCard: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            CardLabel(title: "単語帳に自動で登録した語があります", detail: nil)
+            Text("履歴によく出る単語を単語帳に自動で登録しています。整形がオンのときは、この単語も Anthropic の API へ送ります（履歴の文そのものは送りません）。送りたくない語は、設定の単語帳で削除できます。")
+                .font(.footnote)
+                .foregroundStyle(Theme.subtext)
+            HStack(spacing: 8) {
+                Button("わかった") { state.autoWordsNoticeSeen = true }
+                    .buttonStyle(AccentButtonStyle())
+                Button("設定を開く") {
+                    state.autoWordsNoticeSeen = true
                     state.tab = .settings
                 }
                 .buttonStyle(AccentButtonStyle(prominent: false))
