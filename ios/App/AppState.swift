@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum AppTab: Hashable {
-    case home, history, settings
+    case home, history, ai, settings
 }
 
 struct DayPoint: Identifiable {
@@ -11,8 +11,14 @@ struct DayPoint: Identifiable {
     var id: Date { date }
 }
 
-/// 本体アプリの 3 画面が共有する状態。設定は App Group に書き、キーボードが読む。
-/// 履歴と集計はキーボードが書くので、アプリが前面に戻るたびに読み直す
+struct AIDayPoint: Identifiable {
+    let date: Date
+    let tokens: Int
+    var id: Date { date }
+}
+
+/// 本体アプリの 4 画面が共有する状態。設定は App Group に書き、キーボードが読む。
+/// 履歴・集計・AI の使用量はキーボードが書くので、アプリが前面に戻るたびに読み直す
 @MainActor
 @Observable
 final class AppState {
@@ -47,6 +53,8 @@ final class AppState {
     /// 新しい順
     private(set) var entries: [HistoryEntry] = []
     private(set) var stats: [String: DayStat] = [:]
+    /// 日付 → モデル名 → AI の使用量
+    private(set) var aiUsage: [String: [String: AITokens]] = [:]
     private(set) var words: [DictionaryWord] = []
     private(set) var dismissedWords: [String] = []
     /// 履歴と手で打った語から出す単語帳の候補
@@ -60,6 +68,7 @@ final class AppState {
         refreshStatus()
         entries = InputHistory.load()
         stats = InputHistory.stats
+        refreshAIUsage()
         refreshDictionary()
         await speechModel.refresh()
     }
@@ -147,15 +156,48 @@ final class AppState {
 
     /// 今日を最後にした 7 日分（古い順）
     var lastSevenDays: [DayPoint] {
+        lastSevenDates.map { DayPoint(date: $0, stat: stat(on: $0)) }
+    }
+
+    private var lastSevenDates: [Date] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        return (0..<7).reversed().compactMap { offset in
-            calendar.date(byAdding: .day, value: -offset, to: today).map { DayPoint(date: $0, stat: stat(on: $0)) }
-        }
+        return (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
     }
 
     /// 今日入力した文（古い順）
     var todayEntries: [HistoryEntry] {
         entries.filter { Calendar.current.isDateInToday($0.date) }.reversed()
+    }
+
+    // MARK: - AI の使用量
+
+    func refreshAIUsage() {
+        aiUsage = AIUsage.records
+    }
+
+    var aiTokensThisMonth: AITokens {
+        aiThisMonth.values.reduce(AITokens(), +)
+    }
+
+    /// 今月の利用料の目安（ドル）
+    var aiCostThisMonth: Double {
+        AIModel.all.reduce(0) { $0 + $1.cost(of: aiThisMonth[$1.id] ?? AITokens()) }
+    }
+
+    /// 今日を最後にした 7 日分（古い順）
+    var aiLastSevenDays: [AIDayPoint] {
+        lastSevenDates.map { date in
+            let models = aiUsage[InputHistory.dayKey(for: date)] ?? [:]
+            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total })
+        }
+    }
+
+    /// 今月のモデルごとの使用量
+    private var aiThisMonth: [String: AITokens] {
+        // 日付のキー（yyyy-MM-dd）の年月の部分
+        let month = InputHistory.dayKey(for: Date()).prefix(7)
+        return aiUsage.filter { $0.key.hasPrefix(month) }.values
+            .reduce(into: [:]) { $0.merge($1, uniquingKeysWith: +) }
     }
 }

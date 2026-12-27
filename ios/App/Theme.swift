@@ -259,6 +259,9 @@ enum DateText {
     /// 12月21日 月曜日
     static func day(_ date: Date) -> String { format(date, "M月d日 EEEE") }
 
+    /// 12月
+    static func month(_ date: Date) -> String { format(date, "M月") }
+
     /// 9:38
     static func time(_ date: Date) -> String { format(date, "H:mm") }
 

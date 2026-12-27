@@ -45,14 +45,15 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
   - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
   - `TextPolisher.swift` — 認識結果を Claude API で整える。モード（`PolishMode`。会話・メモ・Issue。帯の左下のボタンで替え、拡張の中に覚える）ごとのプロンプトは `eval/prompts/` の `rules.txt`・`memo.txt`・`issue.txt` と同じ文面（`check-project.py` が点検する）。変えるときは先に `eval/` で確かめる。入力した後にモードを替えると、認識結果から整え直して置き換えられる（#164）
-- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・設定の3タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
+- `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
   - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
-  - `AppState.swift` — 3画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
+  - `AppState.swift` — 4画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
   - `Transcriber.swift` — 録音 1 回分の文字起こし（SpeechAnalyzer + SpeechTranscriber）
   - `AppRecording.swift` — 本体アプリで録音する方式（#160・試験中）の受け渡し。本体アプリ（`AppRecorder.swift`・`PiPController.swift`）が待機している間だけ、キーボードは録音を本体アプリに頼み、移動中も録音が続く。小窓は「通話」（ビデオ通話の PiP。小窓が見えない）が標準で、「動画」も選べる。どちらも実機で録音できた。一度待機を始めると、アプリを開くたびに自動で待機する（実機では未確認）。長時間の待機は未確認
   - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、100語まで）。本体アプリが書き、キーボードが確定した認識結果の置き換えと整形の指示に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
+  - `AIUsage.swift` — 整形に使うモデルの名前・単価と、日ごと・モデルごとのトークン数（App Group の UserDefaults、60日分。文の内容は持たない）。キーボードが API の応答の `usage` を足し、本体アプリの「AI」が単価を掛けて利用料の目安にする。モデルを替えるときは単価も公式の価格で直し、前のモデルを `AIModel.all` に残す。試し書きの整形も費用がかかるので数える（#165）
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 
