@@ -1,0 +1,38 @@
+name: Claude Review Fix
+
+# develop 向け PR の自動レビューが「要修正」と判定した指摘を、Claude Code が直す（#223）。
+# **本体は guchi-apps/issue-deck の reusable-claude-review-fix.yml で、ここは薄い caller。**
+# `uses:` のタグと `prompts-ref` は必ず同じ値にする。
+#
+# トリガー:
+# - workflow_run: claude-review-develop.yml の完了。着手するのはレビューが自動修正へ渡したときだけ。
+#   購読先はそのワークフローの name: なので、名前を変えると発火しなくなる
+# - workflow_dispatch: IssueDeck の画面の「PRを自動修正」ボタン
+on:
+  workflow_run:
+    workflows:
+      - "Claude Code Review (develop向けPR)"
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "対象のIssue番号（develop向けPRのissue-<番号>ブランチのIssue番号）"
+        required: true
+        type: number
+
+jobs:
+  review-fix:
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-review-fix.yml@workflows/v61
+    with:
+      issue-number: ${{ inputs.issue_number }}
+      verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が無ければ先に `python3 -m pip install pyyaml`）を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
+      # 上の uses: と同じタグを指定する。片方だけ上げると新しいワークフローで古いプロンプトが使われる。
+      prompts-ref: workflows/v61
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: read
+      id-token: write
