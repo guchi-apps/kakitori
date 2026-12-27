@@ -16,6 +16,16 @@ struct SettingsView: View {
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
 
+            SectionTitle("移動中も録音")
+            NavigationLink {
+                AppRecordingView()
+            } label: {
+                CardRow(title: "本体アプリで録音する", divider: false) { Text("試験中 ›") }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .card(padding: 2)
+
             SectionTitle("単語帳")
             NavigationLink {
                 DictionaryView()
@@ -64,7 +74,7 @@ struct SettingsView: View {
                 .opacity(state.entries.isEmpty && !state.hasTypedWords ? 0.5 : 1)
             }
             .card(padding: 2)
-            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。オフにすると語と回数は消え、ホームの文字数と回数だけを数えます。")
+            SectionNote("この iPhone の中だけに、新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。オフにすると語と回数は消え、ホームの文字数と回数だけを数えます。直前に音声で入力した文は、この設定に関係なく、キーボードの「コピー」用に10分間だけ持ちます（過ぎた分は次にキーボードを開いたときに消します）。")
 
             SectionTitle("準備")
             VStack(spacing: 0) {
@@ -263,6 +273,8 @@ private struct LicenseView: View {
 
 private struct LogView: View {
     @State private var lines: [String] = []
+    /// コピーした直後だけ、ボタンの表示を変える
+    @State private var copiedAt: Date?
     private let refresh = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -278,13 +290,37 @@ private struct LogView: View {
             if lines.isEmpty { ContentUnavailableView("ログはありません", systemImage: "doc.plaintext") }
         }
         .toolbar {
+            Button(copiedAt == nil ? "コピー" : "コピー済み") {
+                // 画面の表示より後に書かれた行も入れるため、読み直す
+                lines = SharedLog.lines
+                UIPasteboard.general.string = report(lines)
+                copiedAt = Date()
+            }
+            .disabled(lines.isEmpty)
             Button("消去") {
                 SharedLog.clear()
                 lines = []
             }
         }
+        .task(id: copiedAt) {
+            // 続けて押すと待ちがやり直しになる
+            guard copiedAt != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            copiedAt = nil
+        }
         .onAppear { lines = SharedLog.lines }
         .onReceive(refresh) { _ in lines = SharedLog.lines }
         .themedSubpage("ログ（新しい順）")
+    }
+
+    /// 不具合の調査でそのまま貼り付けられる文。ログは起きた順（古い順）に並べる
+    private func report(_ lines: [String]) -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let header = [
+            "kakitori \(version) (\(build)) / iOS \(UIDevice.current.systemVersion)",
+            "話し方: \(TalkMode.current == .hold ? "長押し" : "タップ") / 整形: \(PolishSetting.isEnabled ? "オン" : "オフ")",
+            "ログ \(lines.count)行（古い順）",
+        ]
+        return (header + [""] + lines).joined(separator: "\n")
     }
 }

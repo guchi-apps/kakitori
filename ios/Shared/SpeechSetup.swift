@@ -11,9 +11,10 @@ enum SpeechSetup {
     }
 
     static func makeTranscriber(locale: Locale) -> SpeechTranscriber {
-        // volatileResults: 確定前の途中結果も返す
+        // volatileResults: 確定前の途中結果も返す。
+        // fastResults: 途中結果を小刻みに早く返す（指定しないと、まとまって出る。その分、精度は下がりうる）
         SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                          reportingOptions: [.volatileResults], attributeOptions: [])
+                          reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
     }
 
     /// 認識モデルが端末にあるか。ダウンロードは始めない

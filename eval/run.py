@@ -5,12 +5,14 @@
   ANTHROPIC_API_KEY=... python3 eval/run.py --models opus haiku
   OPENAI_API_KEY=...    python3 eval/run.py --models luna terra
   python3 eval/run.py --models luna-codex terra-codex --repeat 1   # ChatGPT のサブスク枠（Codex CLI）
+  python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl   # Claude Code のログイン
 
 アプリ（#7）は Swift に公式 SDK が無く Messages API を直接呼ぶので、ここも同じ形の HTTP で呼ぶ。
 キーは環境変数から読むだけで、出力にもファイルにも書かない。
 """
 import argparse
 import collections
+import concurrent.futures
 import datetime
 import json
 import math
@@ -31,7 +33,7 @@ PROVIDERS = {
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "https://api.anthropic.com", "/v1/messages"),
     "openai": ("OPENAI_API_KEY", "OPENAI_BASE_URL", "https://api.openai.com", "/v1/responses"),
 }
-PROMPTS = ["rules", "rules-examples"]
+PROMPTS = ["rules", "rules-examples", "memo", "issue"]
 
 # 価格は 100 万トークンあたりの USD（入力, 出力）。Haiku 5.5 は 10 万トークンまでの価格。
 # Opus 5.5 と Sonnet 5.6 は thinking を切れないので effort だけを下げる。OpenAI の 2 つは推論なし（none）。
@@ -53,6 +55,9 @@ MODELS = {
 for name in ("luna", "terra"):
     MODELS[f"{name}-codex"] = {"provider": "codex", "price": (0.0, 0.0), "params": {
         "model": MODELS[name]["params"]["model"], "reasoning": {"effort": "low"}}}
+# ログイン済みの Claude Code で呼ぶ。API キーは要らない。応答時間は CLI が報告する API の時間で、起動は含まない。
+MODELS["sonnet-cli"] = {"provider": "claude-cli", "price": (0.0, 0.0), "params": MODELS["sonnet"]["params"]}
+CLI = {"codex": "Codex・サブスク枠", "claude-cli": "Claude Code 経由"}
 MAX_TOKENS = 4096
 
 
@@ -108,6 +113,25 @@ def call_codex(model, prompt, text):
     return output, "tool_use" if others else "end_turn", turn["usage"], seconds
 
 
+def call_claude_cli(model, prompt, text):
+    """指示文はプロンプトのファイルで置き換え、道具・設定・MCP は読ませない。"""
+    params = MODELS[model]["params"]
+    command = ["claude", "-p", "--model", params["model"], "--effort", params["output_config"]["effort"],
+               "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+               "--output-format", "json", "--system-prompt-file", str(EVAL / "prompts" / f"{prompt}.txt")]
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    with tempfile.TemporaryDirectory() as empty:
+        done = subprocess.run(command, input=f"<transcript>{text}</transcript>", cwd=empty, env=env,
+                              capture_output=True, text=True, timeout=180)
+    data = json.loads(done.stdout) if done.returncode == 0 else {"is_error": True}
+    if data["is_error"]:
+        sys.exit(f"claude -p が失敗しました: {(done.stdout + done.stderr)[-800:]}")
+    usage = data["usage"]
+    cached = usage["cache_creation_input_tokens"] + usage["cache_read_input_tokens"]
+    tokens = {"input_tokens": usage["input_tokens"] + cached, "output_tokens": usage["output_tokens"]}
+    return data["result"].strip(), data["stop_reason"], tokens, data["duration_api_ms"] / 1000
+
+
 def endpoint(provider):
     key_name, base_name, base, path = PROVIDERS[provider]
     key = os.environ.get(key_name)
@@ -139,10 +163,12 @@ def loose(text):
 
 
 def grade(case, output):
-    answers = [case["expected"], *case.get("accept", [])]
+    # 段落や見出しに分けるモードは正解が1つに決まらないので、expected を null にして語の点検と目視で見る
+    known = case["expected"] is not None
+    answers = [case["expected"], *case.get("accept", [])] if known else []
     return {
-        "exact": output in answers,
-        "loose": loose(output) in {loose(a) for a in answers},
+        "exact": output in answers if known else None,
+        "loose": loose(output) in {loose(a) for a in answers} if known else None,
         "checks": all(w in output for w in case.get("must", []))
         and not any(w in output for w in case.get("must_not", [])),
     }
@@ -160,14 +186,15 @@ def summarize(rows):
     lines = ["| モデル | プロンプト | 完全一致 | 句読点を除いて一致 | 必須・禁止語 | 応答時間 中央値 | 応答時間 95% | 1 回の費用 (USD) | 1,000 回の費用 (USD) |",
              "|---|---|---|---|---|---|---|---|---|"]
     for (model, prompt), group in sorted(groups.items()):
-        n = len(group)
-        rate = lambda k: f"{sum(r[k] for r in group)}/{n}"
+        def rate(key):
+            graded = [r[key] for r in group if r[key] is not None]
+            return f"{sum(graded)}/{len(graded)}" if graded else "-"
         seconds = [r["seconds"] for r in group]
         cost = statistics.mean(r["cost"] for r in group)
         name = MODELS[model]["params"]["model"]
         money = f"| {cost:.6f} | {cost * 1000:.3f} |"
-        if MODELS[model]["provider"] == "codex":
-            name, money = f"{name}（Codex・サブスク枠）", "| - | - |"
+        if MODELS[model]["provider"] in CLI:
+            name, money = f"{name}（{CLI[MODELS[model]['provider']]}）", "| - | - |"
         lines.append(f"| {name} | {prompt} | {rate('exact')} | {rate('loose')} "
                      f"| {rate('checks')} | {statistics.median(seconds):.2f} 秒 | {percentile(seconds, 0.95):.2f} 秒 "
                      f"{money}")
@@ -175,7 +202,7 @@ def summarize(rows):
 
 
 def differences(rows, cases):
-    """期待と合わなかった出力の一覧（同じ出力はまとめる）。人が読んで良し悪しを決める。"""
+    """期待と合わなかった出力と、正解を決めていないものの全出力の一覧（同じ出力はまとめる）。人が読んで良し悪しを決める。"""
     seen = collections.Counter((r["id"], r["model"], r["prompt"], r["output"])
                                for r in rows if not (r["loose"] and r["checks"]))
     lines = []
@@ -184,10 +211,15 @@ def differences(rows, cases):
         if not found:
             continue
         lines += [f"### {case['id']}（{case['category']}）", "",
-                  f"- 入力: {case['input']}", f"- 期待: {case['expected'] or '（空）'}"]
+                  f"- 入力: {case['input']}"]
+        if case["expected"] is not None:
+            lines.append(f"- 期待: {case['expected'] or '（空）'}")
         for (_, model, prompt, output), count in found:
+            missed = [w for w in case.get("must", []) if w not in output]
+            extra = [w for w in case.get("must_not", []) if w in output]
             shown = output.replace("\n", "⏎") or "（空）"
-            lines.append(f"- {model} / {prompt} ×{count}: {shown}")
+            lines.append(f"- {model} / {prompt} ×{count}: {shown}"
+                         + (f"　**NG: 無い {missed} / 残った {extra}**" if missed or extra else ""))
         lines.append("")
     return "\n".join(lines)
 
@@ -195,8 +227,9 @@ def differences(rows, cases):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", default=["opus", "haiku"], choices=list(MODELS))
-    parser.add_argument("--prompts", nargs="+", default=PROMPTS, choices=PROMPTS)
+    parser.add_argument("--prompts", nargs="+", default=["rules", "rules-examples"], choices=PROMPTS)
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--jobs", type=int, default=1, help="同時に呼ぶ数。応答時間を比べるときは 1 のままにする")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--cases", type=pathlib.Path, default=EVAL / "cases.jsonl")
     parser.add_argument("--out", type=pathlib.Path, default=EVAL / "results")
@@ -219,28 +252,34 @@ def main():
         return
 
     endpoints = {m: endpoint(MODELS[m]["provider"]) for m in args.models  # キーの不足はここで止める
-                 if MODELS[m]["provider"] != "codex"}
+                 if MODELS[m]["provider"] not in CLI}
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     if args.cases.resolve() != EVAL / "cases.jsonl":
         stamp += f"-{args.cases.stem}"  # 同じ分に流した既定のケースの結果を上書きしない
     args.out.mkdir(parents=True, exist_ok=True)
     raw = args.out / f"{stamp}.jsonl"
     rows = []
-    with raw.open("w", encoding="utf-8") as file:
-        for number, (model, prompt, case, repeat) in enumerate(plan, 1):
-            provider = MODELS[model]["provider"]
-            if provider == "codex":
-                output, stop_reason, usage, seconds = call_codex(model, prompt, case["input"])
-            else:
-                data, seconds = call(request_body(model, systems[prompt], case["input"]), *endpoints[model])
-                output, stop_reason = parse(provider, data)
-                usage = data["usage"]
-            price_in, price_out = MODELS[model]["price"]
-            row = {"id": case["id"], "model": model, "prompt": prompt, "repeat": repeat,
-                   "output": output, "seconds": round(seconds, 3), "stop_reason": stop_reason,
-                   "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
-                   "cost": (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out) / 1e6,
-                   **grade(case, output)}
+
+    def run(item):
+        model, prompt, case, repeat = item
+        provider = MODELS[model]["provider"]
+        if provider == "codex":
+            output, stop_reason, usage, seconds = call_codex(model, prompt, case["input"])
+        elif provider == "claude-cli":
+            output, stop_reason, usage, seconds = call_claude_cli(model, prompt, case["input"])
+        else:
+            data, seconds = call(request_body(model, systems[prompt], case["input"]), *endpoints[model])
+            output, stop_reason = parse(provider, data)
+            usage = data["usage"]
+        price_in, price_out = MODELS[model]["price"]
+        return {"id": case["id"], "model": model, "prompt": prompt, "repeat": repeat,
+                "output": output, "seconds": round(seconds, 3), "stop_reason": stop_reason,
+                "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"],
+                "cost": (usage["input_tokens"] * price_in + usage["output_tokens"] * price_out) / 1e6,
+                **grade(case, output)}
+
+    with raw.open("w", encoding="utf-8") as file, concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for number, row in enumerate(pool.map(run, plan), 1):
             rows.append(row)
             file.write(json.dumps(row, ensure_ascii=False) + "\n")
             file.flush()

@@ -29,7 +29,8 @@ final class KeyboardViewController: UIInputViewController {
     private let kanaPad = FlickPadView(kind: .kana)
     private let numberPad = FlickPadView(kind: .number)
     private let symbolPad = FlickPadView(kind: .symbol)
-    private let alphabetView = AlphabetKeyboardView()
+    private let alphabetView = AlphabetKeyboardView(kind: .letters)
+    private let alphabetNumberView = AlphabetKeyboardView(kind: .number)
     private let composer = KanaComposer()
     private var composingDocument: UUID?
     /// 入力を始めた時点のカーソルより後ろの文。下線付きの文字はカーソルより前にあるので、入力中は変わらない
@@ -54,15 +55,28 @@ final class KeyboardViewController: UIInputViewController {
     private var lastInserted: String?
     /// 整形や単語帳で文が変わったときの認識結果。「認識結果に戻す」の対象
     private var restorableRaw: String?
+    /// 直前に入力した文の認識結果と、整えたモード。別のモードで入れ直すのに使う（`lastInserted` があるときだけ有効）
+    private var lastRaw = ""
+    private var lastMode = PolishMode.talk
+    /// 直前の文を入れたときの、カーソルより後ろの文
+    private var lastContextAfter = ""
+    private var polishMode = PolishMode.saved
+    /// 整形がオンで API キーもある。どちらかが無ければモードを出さない
+    private var canPolish = false
     /// 直前の入力を残した履歴の ID。「認識結果に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
     /// 直前の入力が試し書きのものか。試し書きの文は履歴にも集計にも残さない
     private var lastIsTest = false
+    /// 「コピー」の対象。`lastInserted` と違い、打鍵や画面の開き直しでは忘れない（#168）
+    private var copyable: LastInput?
+    /// いまの `copyable`（保留中の文があればそちら）をコピー済みか
+    private var didCopy = false
     /// かなの変換・英字の語を、試し書きで始めたか。記録の時点では画面が閉じていることがあるので、始めた時点で決める
     private var composingIsTest = false
     private var typedIsTest = false
-    /// 整形を待っている文（単語帳で置き換えた後の `text` と、認識結果の `raw`）と、その通信
-    private var pending: (text: String, raw: String, isTest: Bool)?
+    /// 整形を待っている文（単語帳で置き換えた後の `text` と、認識結果の `raw`）と、その通信。
+    /// 別のモードで入れ直すときは、入力欄にある文が `replacing` に入る
+    private var pending: (text: String, raw: String, isTest: Bool, replacing: String?)?
     private var polishTask: Task<Void, Never>?
     private var pendingTarget: InsertionTarget?
     /// 入力しようとしている文が入っている `DictationDraft` の番号
@@ -82,6 +96,10 @@ final class KeyboardViewController: UIInputViewController {
     private var haptic: UIImpactFeedbackGenerator?
 
     // MARK: - ライフサイクル
+
+    override func loadView() {
+        inputView = KeyboardInputView(frame: .zero, inputViewStyle: .keyboard)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -104,6 +122,10 @@ final class KeyboardViewController: UIInputViewController {
         session.claim(self, hostView: inputView)
         talkMode = TalkMode.current
         notice = nil
+        updateCanPolish()
+        session.syncAppRecording()
+        copyable = LastInput.load()
+        didCopy = false
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
         if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()
@@ -133,6 +155,8 @@ final class KeyboardViewController: UIInputViewController {
         insertPendingRaw()
         lastInserted = nil
         restorableRaw = nil
+        // 試し書きの文はファイルに置いていないので、画面を閉じたら忘れる
+        copyable = nil
         wantsResume = false
         // 録音は止めない。別のアプリや入力欄へ移っても続け、次に出た画面が引き継ぐ
         session.release(self)
@@ -141,7 +165,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetNumberView.globeButton] {
             button.isHidden = !needsInputModeSwitchKey
         }
     }
@@ -183,6 +208,8 @@ final class KeyboardViewController: UIInputViewController {
         numberPad.isHidden = face != .number
         symbolPad.isHidden = face != .symbol
         alphabetView.isHidden = face != .alphabet
+        if face == .alphabetNumber, alphabetNumberView.isHidden { alphabetNumberView.showFirstPage() }
+        alphabetNumberView.isHidden = face != .alphabetNumber
     }
 
     private func switchFace(_ face: KeyboardFace) {
@@ -196,7 +223,7 @@ final class KeyboardViewController: UIInputViewController {
         // 声の面では録音と認識がメモリを使うので、変換の辞書を手放す
         if face == .voice { composer.releaseConverter() }
         showFace(face)
-        if face != .number, face != .symbol { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
+        if ![.number, .symbol, .alphabetNumber].contains(face) { UserDefaults.standard.set(face.rawValue, forKey: Self.faceKey) }
     }
 
     private func perform(_ action: KeyAction) {
@@ -341,6 +368,7 @@ final class KeyboardViewController: UIInputViewController {
         notice = nil
         lastInserted = nil
         restorableRaw = nil
+        didCopy = false
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
         session.start()
@@ -372,8 +400,14 @@ final class KeyboardViewController: UIInputViewController {
         polish(text, raw: raw, isTest: isTest, words: words, apiKey: apiKey)
     }
 
-    private func polish(_ text: String, raw: String, isTest: Bool, words: [DictionaryWord], apiKey: String) {
-        pending = (text, raw, isTest)
+    private func updateCanPolish() {
+        canPolish = hasFullAccess && PolishSetting.isEnabled && APIKeyStore.read() != nil
+    }
+
+    private func polish(_ text: String, raw: String, isTest: Bool, words: [DictionaryWord], apiKey: String,
+                        replacing old: String? = nil) {
+        let mode = polishMode
+        pending = (text, raw, isTest, old)
         pendingTarget = currentTarget()
         notice = nil
         render()
@@ -382,7 +416,7 @@ final class KeyboardViewController: UIInputViewController {
         polishTask = Task { @MainActor [weak self] in
             let result: Result<String, Error>
             do {
-                result = .success(try await TextPolisher.polish(text, words: words, apiKey: apiKey))
+                result = .success(try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey))
             } catch {
                 result = .failure(error)
             }
@@ -394,26 +428,61 @@ final class KeyboardViewController: UIInputViewController {
             switch result {
             case .success(let polished):
                 // 本文は個人的な内容を含むので、ログには文字数だけを残す
-                SharedLog.add("polish", "✅ 整形（\(ms)ms、\(text.count)→\(polished.count)文字）")
+                SharedLog.add("polish", "✅ 整形（\(mode.rawValue)、\(ms)ms、\(text.count)→\(polished.count)文字）")
+                if let old { return self.replace(old, with: polished, raw: raw) }
                 let notice = polished.isEmpty ? "フィラーだけだったので入力しませんでした"
                     : polished == text ? "入力しました（\(text.count)文字）"
                     : "整えて入力しました（\(polished.count)文字）"
                 self.deliver(polished, raw: raw, isTest: isTest, notice: notice)
             case .failure(let error):
                 let failure = error as? TextPolisher.Failure
-                SharedLog.add("polish", "整形失敗（\(ms)ms）: \(failure.map { "\($0)" } ?? "unknown")")
-                self.deliver(text, raw: raw, isTest: isTest, notice: "\(failure?.notice ?? "整形できなかったため")、そのまま入力しました")
+                SharedLog.add("polish", "整形失敗（\(mode.rawValue)、\(ms)ms）: \(failure.map { "\($0)" } ?? "unknown")")
+                let reason = failure?.notice ?? "整形できなかったため"
+                if old != nil { return self.finishSession(notice: "\(reason)、入れ直しませんでした") }
+                self.deliver(text, raw: raw, isTest: isTest, notice: "\(reason)、そのまま入力しました")
             }
         }
     }
 
-    /// 整形を待たずに、整える前の文を入力する
+    /// 直前に入力した文を、いまのモードで整え直す。整うまでは入力欄の文を変えない
+    private func redo() {
+        guard let old = lastInserted, let apiKey = APIKeyStore.read() else { return }
+        guard isBeforeCursor(old) else {
+            lastInserted = nil
+            restorableRaw = nil
+            return finishSession(notice: "カーソルの前が変わったため、入れ直せません")
+        }
+        let words = WordDictionary.words
+        polish(WordDictionary.apply(lastRaw, words: words), raw: lastRaw, isTest: lastIsTest, words: words,
+               apiKey: apiKey, replacing: old)
+    }
+
+    /// 入れ直しの結果で、入力欄の文を置き換える
+    private func replace(_ old: String, with text: String, raw: String) {
+        guard currentTarget() == pendingTarget, isBeforeCursor(old) else {
+            lastInserted = nil
+            restorableRaw = nil
+            return finishSession(notice: "カーソルの前が変わったため、入れ直しませんでした")
+        }
+        guard !text.isEmpty else { return finishSession(notice: "整える内容が無いため、入れ直しませんでした") }
+        for _ in 0..<old.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(text)
+        if !lastIsTest { InputHistory.replace(lastHistoryID, from: old, to: text, raw: raw) }
+        lastInserted = text
+        lastMode = polishMode
+        restorableRaw = text == raw ? nil : raw
+        keepForCopy(text, isTest: lastIsTest)
+        finishSession(notice: "「\(polishMode.title)」で入れ直しました")
+    }
+
+    /// 整形を待たずに、整える前の文を入力する。入れ直しの途中なら、入力欄の文をそのまま残す
     private func insertPendingRaw() {
-        guard let (text, raw, isTest) = pending else { return }
+        guard let (text, raw, isTest, old) = pending else { return }
         polishTask?.cancel()
         polishTask = nil
         pending = nil
         SharedLog.add("polish", "整形を中断")
+        guard old == nil else { return finishSession(notice: "入れ直しをやめました") }
         deliver(text, raw: raw, isTest: isTest, notice: "整形をやめて、そのまま入力しました")
     }
 
@@ -425,10 +494,12 @@ final class KeyboardViewController: UIInputViewController {
         SharedLog.add("polish", "入力先が変わったため保留")
         DictationDraft.update(draftID) {
             $0.text = text
+            $0.mode = polishMode
             $0.savedAt = Date()
         }
         lastInserted = nil
         restorableRaw = nil
+        didCopy = false
         finishSession(notice: "入力先が変わったため、まだ入力していません")
     }
 
@@ -441,6 +512,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「認識結果に戻す」を出す
     private func insert(_ text: String, raw: String, isTest: Bool, notice: String) {
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
+        lastContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
         if !text.isEmpty { textDocumentProxy.insertText(text) }
         // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
         lastHistoryID = isTest ? nil : InputHistory.record(text: text, raw: raw)
@@ -448,8 +520,41 @@ final class KeyboardViewController: UIInputViewController {
         // 整形を待つ間に別の録音が始まっていたら、そちらの文は消さない
         DictationDraft.remove(draftID)
         lastInserted = text
+        lastRaw = raw
+        lastMode = polishMode
         restorableRaw = text == raw ? nil : raw
+        // フィラーだけで何も入れなかったときは、前の文を残す
+        if !text.isEmpty { keepForCopy(text, isTest: isTest) }
         finishSession(notice: notice)
+    }
+
+    // MARK: - コピー
+
+    /// 直前の入力として持つ。試し書きの文はファイルに残さず、前の文のファイルも消す
+    private func keepForCopy(_ text: String, isTest: Bool) {
+        let input = LastInput(text: text)
+        copyable = input
+        didCopy = false
+        if isTest { LastInput.remove() } else { input.save() }
+    }
+
+    /// まだ入力していない文があればそれを、なければ直前の入力をコピーする
+    private var copyText: String? {
+        // 整形まで済んでいない保留の文は、入力するときと同じく単語帳で直す
+        if let draft = heldDraft {
+            return draft.text ?? WordDictionary.apply(draft.raw, words: WordDictionary.words)
+        }
+        guard let copyable, !copyable.isExpired else { return nil }
+        return copyable.text
+    }
+
+    @objc private func copyTapped() {
+        // 期限切れで何も無ければ、表示を合わせ直すだけ
+        guard hasFullAccess, let text = copyText else { return render() }
+        UIPasteboard.general.string = text
+        didCopy = true
+        notice = "コピーしました。欄をタップして貼り付けてください"
+        render()
     }
 
     /// 録音していないときに、案内を出してアイドルの表示にする
@@ -464,6 +569,10 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func undoTapped() {
         if heldDraft != nil {
             DictationDraft.remove()
+            // 破棄した後に、それより前の文をコピーの対象に戻さない
+            copyable = nil
+            LastInput.remove()
+            didCopy = false
             notice = "破棄しました"
             return render()
         }
@@ -486,16 +595,34 @@ final class KeyboardViewController: UIInputViewController {
         return draft
     }
 
-    /// 帯のボタン。保留中の文があれば「ここに入力」、なければ「認識結果に戻す」
+    /// 直前に入力した文を整えたのと別のモードを選んでいて、入れ直せる
+    private var canRedo: Bool {
+        canPolish && lastInserted?.isEmpty == false && lastMode != polishMode
+    }
+
+    /// 帯の左下のボタン。録音中に替えたときは、止めた後の整形に使う
+    @objc private func modeTapped() {
+        guard phase != .finalizing, phase != .polishing else { return }
+        polishMode = polishMode.next
+        PolishMode.saved = polishMode
+        // 保留中の文は帯に出したままにする
+        notice = heldDraft != nil ? nil
+            : "「\(polishMode.title)」に切り替えました" + (canRedo ? "。「入れ直す」で、今の文を整え直せます" : "")
+        render()
+    }
+
+    /// 帯のボタン。保留中の文があれば「ここに入力」、モードを替えた後は「入れ直す」、なければ「認識結果に戻す」
     @objc private func restoreTapped() {
         if let draft = heldDraft {
             draftID = draft.id
-            if let text = draft.text {
+            // 整えた後にモードを替えていたら、認識結果から整え直す
+            if let text = draft.text, !canPolish || draft.mode == nil || draft.mode == polishMode {
                 return insert(text, raw: draft.raw, isTest: draft.isTest, notice: "入力しました（\(text.count)文字）")
             }
             DictationDraft.update(draft.id) { $0.isListening = false }
             return enter(draft.raw, isTest: draft.isTest)
         }
+        if canRedo { return redo() }
         guard let raw = restorableRaw, let text = lastInserted else { return }
         restorableRaw = nil
         if text.isEmpty || isBeforeCursor(text) {
@@ -507,9 +634,10 @@ final class KeyboardViewController: UIInputViewController {
             } else if text.isEmpty {
                 lastHistoryID = InputHistory.record(text: raw, raw: raw)
             } else {
-                InputHistory.revertToRaw(lastHistoryID, from: text, to: raw)
+                InputHistory.replace(lastHistoryID, from: text, to: raw, raw: raw)
             }
             lastInserted = raw
+            keepForCopy(raw, isTest: lastIsTest)
             notice = "認識結果に戻しました"
         } else {
             lastInserted = nil
@@ -518,10 +646,16 @@ final class KeyboardViewController: UIInputViewController {
         render()
     }
 
-    /// カーソルの前が入力した文のままか。長い文では前後関係の一部しか返らないことがある
+    /// カーソルの前が入力した文のままか。長い文や改行のある文では、前後関係の一部しか返らないことがある
     private func isBeforeCursor(_ text: String) -> Bool {
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
-        return before.hasSuffix(text) || (before.count >= min(4, text.count) && text.hasSuffix(before))
+        if before.hasSuffix(text) { return true }
+        guard !before.isEmpty, text.hasSuffix(before) else { return false }
+        if before.count >= 4 { return true }
+        // 最後の行しか返らず、それが「・卵」のように短いときは、行の全体とカーソルの後ろの文で確かめる
+        let lastLine = text.reversed().prefix { !$0.isNewline }.reversed()
+        return lastLine.count < text.count && before.drop(while: \.isNewline).elementsEqual(lastLine)
+            && (textDocumentProxy.documentContextAfterInput ?? "") == lastContextAfter
     }
 
     @objc private func spaceTapped() { type(" ") }
@@ -664,6 +798,10 @@ final class KeyboardViewController: UIInputViewController {
                 keyboardView.showBand(notice, style: .hint)
             } else if let draft {
                 keyboardView.showBand(draft.text ?? draft.raw, style: .settled)
+            } else if let text = copyText {
+                // 帯は末尾が見えるので、冒頭だけにして渡す
+                let head = text.prefix(24).split(whereSeparator: \.isNewline).joined(separator: " ")
+                keyboardView.showBand("直前の入力：\(head)\(text.count > 24 ? "…" : "")", style: .settled)
             } else {
                 keyboardView.showBand(guide, style: .hint)
             }
@@ -697,14 +835,25 @@ final class KeyboardViewController: UIInputViewController {
             keyboardView.showBand(pending?.text ?? "", style: .settled)
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
+        keyboardView.showMode(canPolish ? polishMode : nil, isEnabled: phase != .finalizing && phase != .polishing)
         keyboardView.kanaButton.isEnabled = phase == .idle
         keyboardView.alphabetButton.isEnabled = phase == .idle
         let holding = phase == .idle && heldDraft != nil
-        keyboardView.undoButton.configuration?.title = holding ? "破棄" : "取り消し"
-        keyboardView.undoButton.configuration?.image = UIImage(systemName: holding ? "trash" : "arrow.uturn.backward")
+        KeyboardView.setBandButton(keyboardView.undoButton, title: holding ? "破棄" : "取消",
+                                   symbol: holding ? "trash" : "arrow.uturn.backward",
+                                   label: holding ? "破棄" : "取り消し")
         keyboardView.undoButton.isEnabled = holding || (phase == .idle && lastInserted?.isEmpty == false)
-        keyboardView.restoreButton.configuration?.title = holding ? "ここに入力" : "認識結果に戻す"
-        keyboardView.restoreButton.isHidden = phase != .idle || (!holding && restorableRaw == nil)
+        KeyboardView.setBandButton(keyboardView.restoreButton, title: holding ? "入力" : canRedo ? "入れ直す" : "原文",
+                                   symbol: holding ? "text.insert"
+                                       : canRedo ? "arrow.triangle.2.circlepath" : "waveform",
+                                   label: holding ? "ここに入力"
+                                       : canRedo ? "\(polishMode.title)で入れ直す" : "認識結果に戻す")
+        KeyboardView.setBandButton(keyboardView.copyButton, title: didCopy ? "済み" : "コピー",
+                                   symbol: didCopy ? "checkmark" : "doc.on.doc",
+                                   label: didCopy ? "コピーしました" : "コピー")
+        keyboardView.copyButton.configuration?.baseForegroundColor = didCopy ? .systemGreen : .label
+        keyboardView.copyButton.isHidden = phase != .idle || !hasFullAccess || copyText == nil
+        keyboardView.restoreButton.isHidden = phase != .idle || (!holding && !canRedo && restorableRaw == nil)
     }
 
     /// 入力欄がダークの外観を求めているときは、端末がライトでも合わせる
@@ -718,7 +867,7 @@ final class KeyboardViewController: UIInputViewController {
         guard let root = inputView else { return }
         root.allowsSelfSizing = true
 
-        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView] {
+        for view in [keyboardView, kanaPad, numberPad, symbolPad, alphabetView, alphabetNumberView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
             NSLayoutConstraint.activate([
@@ -738,16 +887,20 @@ final class KeyboardViewController: UIInputViewController {
         mic.addTarget(self, action: #selector(micTouchUpInside), for: .touchUpInside)
         mic.addTarget(self, action: #selector(micReleased), for: [.touchUpOutside, .touchCancel])
 
+        keyboardView.copyButton.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
+        keyboardView.modeButton.addTarget(self, action: #selector(modeTapped), for: .touchUpInside)
         keyboardView.undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
         keyboardView.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         for button in [keyboardView.globeButton, kanaPad.globeButton, numberPad.globeButton,
-                       symbolPad.globeButton, alphabetView.globeButton] {
+                       symbolPad.globeButton, alphabetView.globeButton,
+                       alphabetNumberView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }
         symbolPad.onAction = { [weak self] in self?.perform($0) }
         alphabetView.onAction = { [weak self] in self?.perform($0) }
+        alphabetNumberView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
         keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
                                           for: .touchUpInside)
@@ -780,6 +933,9 @@ extension KeyboardViewController: DictationSessionOwner {
 
     func dictationHostBecameActive() {
         guard isOnScreen else { return }
+        // 本体アプリで整形の設定や API キーを変えて戻ったとき
+        updateCanPolish()
+        render()
         appearedAt = Date()
         wantsResume = true
         resumeIfNeeded()

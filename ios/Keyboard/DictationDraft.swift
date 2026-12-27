@@ -13,6 +13,8 @@ struct DictationDraft: Codable {
     var raw: String
     /// 整形まで済んだが、入力先が変わって入れなかった文
     var text: String?
+    /// `text` を整えたモード
+    var mode: PolishMode?
     /// 試し書きで話し始めた文。入力しても履歴と集計に残さない（#101）
     var isTest = false
     /// ボタンで止めていない。開き直したら聞き取りを再開する
@@ -60,8 +62,12 @@ struct DictationDraft: Codable {
 
     // MARK: - ファイル
 
-    /// 話した内容を iCloud などのバックアップに載せないために、専用のフォルダを対象外にしてその中に置く
     private static var fileURL: URL? {
+        directory?.appendingPathComponent("draft.json")
+    }
+
+    /// 話した内容を iCloud などのバックアップに載せないために、専用のフォルダを対象外にしてその中に置く
+    static var directory: URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         let directory = support.appendingPathComponent("Draft", isDirectory: true)
@@ -75,6 +81,6 @@ struct DictationDraft: Codable {
                 return nil
             }
         }
-        return directory.appendingPathComponent("draft.json")
+        return directory
     }
 }
