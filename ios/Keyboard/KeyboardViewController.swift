@@ -89,6 +89,8 @@ final class KeyboardViewController: UIInputViewController {
     private var typedDocument: UUID?
     /// 削除と ◀▶ の長押しの繰り返し
     private var repeatTimer: Timer?
+    /// 「すべて削除」の続き。前の文が無くなるまで繰り返す
+    private var deleteAllTimer: Timer?
     /// 削除キーを押したとき、かなを入力中だったか。そのまま滑らせても、入力済みの行は消さない
     private var deleteBeganComposing = false
     private var deleteRepeated = false
@@ -147,6 +149,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopRepeating()
+        stopDeletingAll()
         finishComposition()
         countTypedWord()
         isOnScreen = false
@@ -212,6 +215,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func switchFace(_ face: KeyboardFace) {
         guard canSwitchFace else { return }
+        stopDeletingAll()
         // まだ何も聞き取れていない録音は、取りやめて切り替える（#189）
         session.cancel()
         stopRepeating()
@@ -235,6 +239,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func perform(_ action: KeyAction) {
+        stopDeletingAll()
         if discardCompositionIfCursorMoved() {
             switch action {
             // 「次候補」「確定」「小゛゜」のつもりの打鍵で、移った先に空白や改行を入れない
@@ -254,6 +259,8 @@ final class KeyboardViewController: UIInputViewController {
             if !deleteRepeated { deleteByKey() }
         case .deleteUp, .cursorUp:
             stopRepeating()
+        case .deleteAll:
+            deleteAll()
         case .deleteLine:
             deleteLine()
         case .space, .fullWidthSpace:
@@ -295,6 +302,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
     private func selectCandidate(_ index: Int) {
+        stopDeletingAll()
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
         let text = composer.commit(composer.candidates[index])
         // 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
@@ -338,6 +346,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func micTouchUpInside() {
+        stopDeletingAll()
         session.claim(self, hostView: inputView)
         switch talkMode {
         case .hold:
@@ -368,6 +377,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - 録音
 
     private func startRecording() {
+        stopDeletingAll()
         guard hasFullAccess else { return finishSession(notice: "フルアクセスをオンにしてください") }
         guard session.isReady else { return finishSession(notice: "準備中です。少し待ってください") }
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
@@ -397,6 +407,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 認識結果を単語帳で直し、設定に応じて整えてから、いまのカーソル位置へ入力する
     private func enter(_ raw: String, isTest: Bool) {
+        stopDeletingAll()
         let text = WordDictionary.apply(raw, words: WordDictionary.words)
         guard PolishSetting.isEnabled else {
             return insert(text, raw: raw, isTest: isTest, notice: "入力しました（\(text.count)文字）")
@@ -466,6 +477,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 入れ直しの結果で、入力欄の文を置き換える
     private func replace(_ old: String, with text: String, raw: String) {
+        stopDeletingAll()
         guard currentTarget() == pendingTarget, isBeforeCursor(old) else {
             lastInserted = nil
             restorableRaw = nil
@@ -518,6 +530,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 入力欄へ入れて、アイドルに戻る。`text` が `raw` と違えば「認識結果に戻す」を出す
     private func insert(_ text: String, raw: String, isTest: Bool, notice: String) {
+        stopDeletingAll()
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         lastContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
         if !text.isEmpty { textDocumentProxy.insertText(text) }
@@ -562,6 +575,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func copyTapped() {
+        stopDeletingAll()
         // 期限切れで何も無ければ、表示を合わせ直すだけ
         guard hasFullAccess, let text = copyText else { return render() }
         UIPasteboard.general.string = text
@@ -580,6 +594,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 帯の右のボタン。まだ入力していない文があれば「破棄」、なければ「取り消し」
     @objc private func undoTapped() {
+        stopDeletingAll()
         if heldDraft != nil {
             DictationDraft.remove()
             // 破棄した後に、それより前の文をコピーの対象に戻さない
@@ -615,6 +630,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 帯の左下のボタンのタップ
     @objc private func modeTapped() {
+        stopDeletingAll()
         select(polishMode.next)
     }
 
@@ -631,6 +647,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 帯のボタン。保留中の文があれば「ここに入力」、モードを替えた後は「入れ直す」、なければ「認識結果に戻す」
     @objc private func restoreTapped() {
+        stopDeletingAll()
         if let draft = heldDraft {
             draftID = draft.id
             // 整えた後にモードを替えていたら、認識結果から整え直す
@@ -680,6 +697,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func returnTapped() { type("\n") }
 
     private func type(_ text: String) {
+        stopDeletingAll()
         insertPendingRaw()
         let continuesWord = text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
         // 改行で送信されると欄が空になるので、入れる前に数える
@@ -765,6 +783,52 @@ final class KeyboardViewController: UIInputViewController {
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
         let line = before.reversed().prefix { !$0.isNewline }.count
         for _ in 0..<max(1, line) { textDocumentProxy.deleteBackward() }
+    }
+
+    /// カーソルの前を、改行もまたいですべて消す（#193）。アプリは前の文を一部しか返さないことがあるので、
+    /// 返った分を消しては読み直す。別の操作・音声の文の入力・カーソルの移動があれば、そこで止める
+    private func deleteAll() {
+        typedWord = ""
+        forgetLastInserted()
+        if deleteBeganComposing {
+            composer.clear()
+            return showComposition()
+        }
+        let document = textDocumentProxy.documentIdentifier
+        let after = textDocumentProxy.documentContextAfterInput ?? ""
+        // 前の文が空で返っても、行の先頭にいるだけのことがあるので、改行の分を 1 回だけ消してみる
+        var emptyCount = textDocumentProxy.documentContextBeforeInput?.isEmpty == false ? 0 : 1
+        var remainingSteps = 400
+        deleteBeforeCursor()
+        deleteAllTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let proxy = self.textDocumentProxy
+                remainingSteps -= 1
+                // 消しても減らない欄で、いつまでも続けない
+                guard remainingSteps > 0, proxy.documentIdentifier == document,
+                      (proxy.documentContextAfterInput ?? "") == after else { return self.stopDeletingAll() }
+                if proxy.documentContextBeforeInput?.isEmpty == false {
+                    emptyCount = 0
+                    return self.deleteBeforeCursor()
+                }
+                emptyCount += 1
+                if emptyCount == 1 { self.deleteBeforeCursor() }
+                // 消した結果が届くまで間があるので、空が続いてから終える
+                if emptyCount >= 5 { self.stopDeletingAll() }
+            }
+        }
+    }
+
+    /// アプリが返した範囲の前の文を消す。空なら 1 文字分だけ消す
+    private func deleteBeforeCursor() {
+        let count = textDocumentProxy.documentContextBeforeInput?.count ?? 0
+        for _ in 0..<max(1, count) { textDocumentProxy.deleteBackward() }
+    }
+
+    private func stopDeletingAll() {
+        deleteAllTimer?.invalidate()
+        deleteAllTimer = nil
     }
 
     /// 入力中は読みの中を動かさない
