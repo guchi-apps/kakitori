@@ -232,7 +232,7 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴は外部へ送りませんが、よく出る単語は単語帳に自動で登録し、整形がオンのときは単語だけを Anthropic の API へ送ります。残したくないときは設定で止められます。")
+            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。残したくないときは設定で止められます。")
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
@@ -261,7 +261,7 @@ private struct AutoWordsNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "単語帳に自動で登録した語があります", detail: nil)
-            Text("履歴によく出る単語を単語帳に自動で登録しています。整形がオンのときは、この単語も Anthropic の API へ送ります（履歴の文そのものは送りません）。送りたくない語は、設定の単語帳で削除できます。")
+            Text("履歴によく出る固有名詞を単語帳に自動で登録しています。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。送りたくない語は、設定の単語帳で削除できます。")
                 .font(.footnote)
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
