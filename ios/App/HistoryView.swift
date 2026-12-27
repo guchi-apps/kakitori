@@ -25,11 +25,11 @@ struct HistoryView: View {
                 } header: {
                     HStack(alignment: .firstTextBaseline) {
                         Text(DateText.relativeDay(group.day))
-                            .font(Theme.display(17, relativeTo: .headline))
+                            .font(Theme.font(.headline, .bold))
                             .foregroundStyle(Theme.ink)
                         Spacer()
                         Text("\(group.entries.reduce(0) { $0 + $1.text.count }.formatted())文字")
-                            .font(.footnote)
+                            .font(Theme.font(.footnote))
                             .foregroundStyle(Theme.subtext)
                     }
                     .textCase(nil)
@@ -41,7 +41,7 @@ struct HistoryView: View {
         .scrollContentBackground(.hidden)
         .overlay { emptyState }
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .background { RippleBackground() }
+        .background { Theme.background.ignoresSafeArea() }
         .toolbar(.hidden, for: .navigationBar)
         .animation(.snappy, value: expanded)
     }
@@ -49,13 +49,15 @@ struct HistoryView: View {
     // MARK: - ヘッダー
 
     private var header: some View {
-        GlassHeader(title: "履歴") {
+        ScreenHeader(title: "履歴") {
             if searching {
                 TextField("文を探す", text: $query)
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .foregroundStyle(Theme.ink)
-                    .padding(.leading, 8)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 40)
+                    .background(Theme.card, in: .capsule)
             } else {
                 HeaderPill(text: "\(state.entries.count)件")
             }
@@ -71,9 +73,9 @@ struct HistoryView: View {
                 Image(systemName: searching ? "xmark" : "magnifyingglass")
                     .font(.title3)
                     .foregroundStyle(Theme.ink)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.card, in: .circle)
             }
-            .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel(searching ? "検索をやめる" : "履歴を検索")
         }
     }
@@ -90,11 +92,11 @@ struct HistoryView: View {
             if expanded == entry.id {
                 if let raw = entry.raw {
                     Text("認識結果: \(raw)")
-                        .font(.footnote)
+                        .font(Theme.font(.footnote))
                         .foregroundStyle(Theme.subtext)
                         .padding(.vertical, 9)
                         .padding(.horizontal, 12)
-                        .overlay(alignment: .leading) { Theme.grid.frame(width: 3) }
+                        .overlay(alignment: .leading) { Theme.accent.frame(width: 3) }
                 }
                 HStack(spacing: 8) {
                     Button("コピー") { UIPasteboard.general.string = entry.text }
@@ -116,11 +118,16 @@ struct HistoryView: View {
     private var emptyState: some View {
         if state.entries.isEmpty {
             ContentUnavailableView {
-                Label("まだ履歴がありません", systemImage: "text.bubble")
+                Label {
+                    Text("まだ履歴がありません").font(Theme.font(.title3, .bold))
+                } icon: {
+                    Image(systemName: "text.bubble")
+                }
             } description: {
                 Text(state.historyEnabled
                      ? "kakitori キーボードで話して入力すると、ここに残ります。"
                      : "設定の「入力した文を残す」がオフです。オンにすると、次の入力から残ります。")
+                    .font(Theme.font(.subheadline))
             }
             .foregroundStyle(Theme.ink)
         } else if filtered.isEmpty {

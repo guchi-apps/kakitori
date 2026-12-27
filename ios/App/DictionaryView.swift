@@ -46,9 +46,9 @@ struct DictionaryView: View {
                     Text("まだありません").foregroundStyle(Theme.subtext)
                 }
             } header: {
-                Text("自動で登録した単語（\(state.autoWords.count)）")
+                Text("自動で登録した単語（\(state.autoWords.count)）").font(Theme.font(.footnote))
             } footer: {
-                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の固有名詞です。整形がオンのとき、このアプリを開くと、よく出る語を Anthropic の API へ送って固有名詞かを判定します。漢字の固有名詞は自分で登録してください。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。")
+                Text("話して入力した文の履歴に何度も出る、カタカナ語と英字の固有名詞です。整形がオンのとき、このアプリを開くと、よく出る語を Anthropic の API へ送って固有名詞かを判定します。漢字の固有名詞は自分で登録してください。間違っているものは削除してください。削除した単語は自動では登録しません。履歴から消えた単語は外れます。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
 
@@ -65,9 +65,9 @@ struct DictionaryView: View {
                 Button("単語を追加") { editing = DictionaryWord(word: "") }
                     .disabled(isFull)
             } header: {
-                Text("自分で登録した単語（\(state.words.count)/\(WordDictionary.limit)）")
+                Text("自分で登録した単語（\(state.words.count)/\(WordDictionary.limit)）").font(Theme.font(.footnote))
             } footer: {
-                Text("自動で登録した単語を編集すると、こちらに移ります。")
+                Text("自動で登録した単語を編集すると、こちらに移ります。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
 
@@ -87,9 +87,9 @@ struct DictionaryView: View {
                         }
                     }
                 } header: {
-                    Text("手で打った語の候補")
+                    Text("手で打った語の候補").font(Theme.font(.footnote))
                 } footer: {
-                    Text("手で何度も打った語です。登録すると整形のときに外部へ送るため、自動では登録しません。")
+                    Text("手で何度も打った語です。登録すると整形のときに外部へ送るため、自動では登録しません。").font(Theme.font(.footnote))
                 }
                 .listRowBackground(Theme.card)
             }
@@ -108,14 +108,14 @@ struct DictionaryView: View {
                         }
                     }
                 } footer: {
-                    Text("戻した単語は、何度も使っていれば自動の登録か候補にまた出ます。")
+                    Text("戻した単語は、何度も使っていれば自動の登録か候補にまた出ます。").font(Theme.font(.footnote))
                 }
                 .listRowBackground(Theme.card)
             }
 
             Section {
             } footer: {
-                Text("単語は次の音声入力から反映します。読みを付けた単語は、かなキーボードの候補にも出ます。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは自動で登録した単語も含めた一覧を Anthropic の API へ送ります。")
+                Text("単語は次の音声入力から反映します。読みを付けた単語は、かなキーボードの候補にも出ます。「聞き取られ方」を書いた単語は端末内で置き換えます。書いていない単語が反映されるのは整形がオンのときだけで、そのときは自動で登録した単語も含めた一覧を Anthropic の API へ送ります。").font(Theme.font(.footnote))
             }
         }
         .tint(Theme.tint)
@@ -135,7 +135,7 @@ struct DictionaryView: View {
             }
             if !aliases.isEmpty {
                 Text("聞き取られ方: \(aliases.joined(separator: "、"))")
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
             }
         }
@@ -163,13 +163,15 @@ private struct WordEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("単語") {
+                Section {
                     TextField("入力したい表記", text: $word)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if isDuplicate {
                         Text("この単語は登録済みです").foregroundStyle(Theme.danger)
                     }
+                } header: {
+                    Text("単語").font(Theme.font(.footnote))
                 }
                 .listRowBackground(Theme.card)
                 ReadingSection(reading: $reading,
@@ -179,9 +181,9 @@ private struct WordEditor: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text("聞き取られ方")
+                    Text("聞き取られ方").font(Theme.font(.footnote))
                 } footer: {
-                    Text("いつも違う表記で入るときに、その表記を書くと単語に置き換えます。\(WordDictionary.minimumAliasLength)文字以上。複数は「、」で区切ります。")
+                    Text("いつも違う表記で入るときに、その表記を書くと単語に置き換えます。\(WordDictionary.minimumAliasLength)文字以上。複数は「、」で区切ります。").font(Theme.font(.footnote))
                 }
                 .listRowBackground(Theme.card)
             }
