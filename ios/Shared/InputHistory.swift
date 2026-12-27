@@ -58,15 +58,16 @@ enum InputHistory {
         return entry.id
     }
 
-    /// 「認識結果に戻す」で入力欄の文を認識結果に置き換えたとき、記録も認識結果に合わせる
-    static func revertToRaw(_ id: UUID?, from text: String, to raw: String) {
-        addToStats(characters: raw.count - text.count, at: Date(), counted: false)
+    /// 「認識結果に戻す」や別のモードでの入れ直しで入力欄の文を置き換えたとき、記録も合わせる
+    static func replace(_ id: UUID?, from old: String, to text: String, raw: String) {
+        addToStats(characters: text.count - old.count, at: Date(), counted: false)
         guard let id, let directory = directory(),
               let name = fileNames(in: directory).first(where: { $0.contains(id.uuidString) }) else { return }
         let url = directory.appendingPathComponent(name)
         guard let data = try? Data(contentsOf: url),
               let entry = try? JSONDecoder().decode(HistoryEntry.self, from: data),
-              let updated = try? JSONEncoder().encode(HistoryEntry(id: entry.id, date: entry.date, text: raw, raw: nil))
+              let updated = try? JSONEncoder().encode(HistoryEntry(id: entry.id, date: entry.date, text: text,
+                                                                   raw: raw == text ? nil : raw))
         else { return }
         try? updated.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
