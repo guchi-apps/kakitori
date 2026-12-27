@@ -27,6 +27,9 @@ final class AppState {
     var talkMode = TalkMode.current {
         didSet { TalkMode.current = talkMode }
     }
+    var liveConversionEnabled = LiveConversionSetting.isEnabled {
+        didSet { LiveConversionSetting.isEnabled = liveConversionEnabled }
+    }
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
