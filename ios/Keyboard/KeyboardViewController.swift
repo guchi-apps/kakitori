@@ -935,6 +935,7 @@ extension KeyboardViewController: DictationSessionOwner {
         guard isOnScreen else { return }
         // 本体アプリで整形の設定や API キーを変えて戻ったとき
         updateCanPolish()
+        session.syncAppRecording()
         render()
         appearedAt = Date()
         wantsResume = true
