@@ -143,6 +143,7 @@ final class KeyboardViewController: UIInputViewController {
         appearedAt = Date()
         session.claim(self, hostView: inputView)
         talkMode = TalkMode.current
+        composer.isLive = LiveConversionSetting.isEnabled
         notice = nil
         updateCanPolish()
         session.syncAppRecording()
@@ -330,8 +331,15 @@ final class KeyboardViewController: UIInputViewController {
             composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
             composingIsTest = TestTyping.isActive
         }
-        composer.append(character)
+        if let committed = composer.append(character) { insertCommitted(committed) }
         showComposition()
+    }
+
+    /// 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
+    /// すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
+    private func insertCommitted(_ text: String, record: Bool = true) {
+        textDocumentProxy.insertText(text)
+        if record { recordTypedWords(text, isTest: composingIsTest) }
     }
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
@@ -339,18 +347,18 @@ final class KeyboardViewController: UIInputViewController {
         stopDeletingAll()
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
         let candidate = composer.candidates[index]
-        let text = composer.commit(candidate)
-        // 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
-        // すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
-        textDocumentProxy.insertText(text)
         // 単語帳に登録した文字（メールアドレスなど）は、打った語の候補に数えない
-        if candidate.converted != nil { recordTypedWords(text, isTest: composingIsTest) }
+        insertCommitted(composer.commit(candidate), record: candidate.converted != nil)
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
-    /// 「確定」。候補を選んでいればそれを、いなければ読みのまま入れる
+    /// 「確定」。候補を選んでいればそれを、いなければ下線に出ているまま（ライブ変換の表記か読み）を入れる
     private func confirmComposition() {
         if let selected = composer.selected { return selectCandidate(selected) }
+        if let live = composer.liveCandidate {
+            insertCommitted(composer.commit(live))
+            return renderCandidates()
+        }
         finishComposition()
     }
 
