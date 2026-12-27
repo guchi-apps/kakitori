@@ -477,7 +477,10 @@ final class KeyboardViewController: UIInputViewController {
 
     /// まだ入力していない文があればそれを、なければ直前の入力をコピーする
     private var copyText: String? {
-        if let draft = heldDraft { return draft.text ?? draft.raw }
+        // 整形まで済んでいない保留の文は、入力するときと同じく単語帳で直す
+        if let draft = heldDraft {
+            return draft.text ?? WordDictionary.apply(draft.raw, words: WordDictionary.words)
+        }
         guard let copyable, !copyable.isExpired else { return nil }
         return copyable.text
     }
@@ -503,6 +506,9 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func undoTapped() {
         if heldDraft != nil {
             DictationDraft.remove()
+            // 破棄した後に、それより前の文をコピーの対象に戻さない
+            copyable = nil
+            LastInput.remove()
             didCopy = false
             notice = "破棄しました"
             return render()
