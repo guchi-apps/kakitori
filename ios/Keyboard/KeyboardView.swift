@@ -61,6 +61,7 @@ final class KeyboardView: UIView {
     private let stopMark = UIImageView(image: UIImage(systemName: "stop.fill"))
     private let waveform = WaveformView()
     private lazy var recordingContent = UIStackView(arrangedSubviews: [stopMark, waveform])
+    private lazy var bandText = BandTextView(label: bandLabel)
 
     static let keyColor = dynamic(light: .white, dark: UIColor(white: 0.42, alpha: 1))
     static let functionKeyColor = dynamic(
@@ -78,6 +79,9 @@ final class KeyboardView: UIView {
     // MARK: - 反映
 
     func showBand(_ text: String, style: BandStyle) {
+        // 案内に替わったら、次の文はまた末尾から見せる
+        if style == .hint || style == .cue { bandText.followsEnd = true }
+        defer { bandText.textChanged() }
         bandLabel.text = text
         switch style {
         case .hint:
@@ -93,6 +97,17 @@ final class KeyboardView: UIView {
             bandLabel.font = .systemFont(ofSize: 15)
             bandLabel.textColor = .secondaryLabel
         }
+    }
+
+    /// 録音中の文を、整えた文と、まだ整えていない続き（灰色）に分けて出す
+    func showTranscript(polished: String, rest: String) {
+        let font = UIFont.systemFont(ofSize: 15)
+        let text = NSMutableAttributedString(
+            string: polished, attributes: [.font: font, .foregroundColor: UIColor.label])
+        text.append(NSAttributedString(
+            string: rest, attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel]))
+        bandLabel.attributedText = text
+        bandText.textChanged()
     }
 
     /// 帯の左下に、いまの整形のモードを出す。nil なら隠す
@@ -155,21 +170,9 @@ final class KeyboardView: UIView {
 
     private func build() {
         deleteButton.givesFeedback = false
-        // 帯の上の段: 長い文は上の行を切り落として、末尾（いま話しているところ）を見せる
-        let textArea = UIView()
-        textArea.clipsToBounds = true
-        bandLabel.numberOfLines = 0
-        bandLabel.translatesAutoresizingMaskIntoConstraints = false
-        textArea.addSubview(bandLabel)
-        let top = bandLabel.topAnchor.constraint(equalTo: textArea.topAnchor)
-        top.priority = .defaultLow
-        NSLayoutConstraint.activate([
-            bandLabel.leadingAnchor.constraint(equalTo: textArea.leadingAnchor),
-            bandLabel.trailingAnchor.constraint(equalTo: textArea.trailingAnchor),
-            bandLabel.bottomAnchor.constraint(lessThanOrEqualTo: textArea.bottomAnchor),
-            top,
-            textArea.heightAnchor.constraint(equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)),
-        ])
+        // 帯の上の段: 3 行分。長い文は末尾（いま話しているところ）を見せ、上へスクロールして読み返せる
+        bandText.heightAnchor.constraint(
+            equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)).isActive = true
 
         // 下の段: 左に整形のモード、右にコピー・認識結果に戻す・取り消し
         var mode = UIButton.Configuration.plain()
@@ -202,7 +205,7 @@ final class KeyboardView: UIView {
         let buttonRow = UIStackView(arrangedSubviews: [modeButton, UIView(), copyButton, restoreButton, undoButton])
         buttonRow.spacing = 6
         buttonRow.alignment = .center
-        let bandContent = UIStackView(arrangedSubviews: [textArea, buttonRow])
+        let bandContent = UIStackView(arrangedSubviews: [bandText, buttonRow])
         bandContent.axis = .vertical
         bandContent.isLayoutMarginsRelativeArrangement = true
         bandContent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 8)
@@ -319,6 +322,55 @@ final class KeyboardView: UIView {
     private static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
+}
+
+/// 帯の文。末尾を見せ続け、上へスクロールしている間だけ位置を保つ。一番下まで戻すと、また末尾を追う（#195）
+private final class BandTextView: UIScrollView, UIScrollViewDelegate {
+    private let label: UILabel
+    var followsEnd = true
+
+    private var measuredWidth: CGFloat?
+
+    init(label: UILabel) {
+        self.label = label
+        super.init(frame: .zero)
+        label.numberOfLines = 0
+        addSubview(label)
+        scrollsToTop = false
+        contentInsetAdjustmentBehavior = .never
+        delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    /// 文を替えた後に呼ぶ
+    func textChanged() {
+        measuredWidth = nil
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // スクロールのたびに呼ばれるので、文か幅が変わったときだけ測る
+        if measuredWidth != bounds.width {
+            measuredWidth = bounds.width
+            let height = label.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
+            label.frame = CGRect(x: 0, y: 0, width: bounds.width, height: ceil(height))
+            contentSize = label.frame.size
+        }
+        guard !isTracking, !isDragging, !isDecelerating else { return }
+        // 整えて文が短くなったときに、下の余白を見せない
+        let offset = followsEnd ? endOffset : min(contentOffset.y, endOffset)
+        if contentOffset.y != offset { contentOffset.y = offset }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard isTracking || isDragging || isDecelerating else { return }
+        followsEnd = contentOffset.y >= endOffset - 4
+    }
+
+    private var endOffset: CGFloat { max(0, contentSize.height - bounds.height) }
 }
 
 /// 今の声の大きさに合わせて、縦棒全体がその場で波打つ

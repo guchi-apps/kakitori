@@ -42,6 +42,11 @@ struct SettingsView: View {
                 CardRow(title: "話した文を整えて入力", divider: false) {
                     Toggle("", isOn: $state.polishEnabled).labelsHidden().tint(Theme.accent)
                 }
+                CardRow(title: "話しながら直す") {
+                    Toggle("", isOn: $state.livePolishEnabled).labelsHidden().tint(Theme.accent)
+                }
+                .disabled(!state.polishEnabled)
+                .opacity(state.polishEnabled ? 1 : 0.5)
                 NavigationLink {
                     APIKeyView()
                 } label: {
@@ -51,7 +56,7 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。\n「話しながら直す」をオンにすると、録音中も話の切れ目ごとに文字を送り、キーボードの帯に直した文を出します。送る回数が増えるので、利用料も増えます。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {

@@ -30,6 +30,9 @@ final class AppState {
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
+    var livePolishEnabled = LivePolishSetting.isEnabled {
+        didSet { LivePolishSetting.isEnabled = livePolishEnabled }
+    }
     var historyEnabled = InputHistory.isEnabled {
         didSet {
             InputHistory.isEnabled = historyEnabled

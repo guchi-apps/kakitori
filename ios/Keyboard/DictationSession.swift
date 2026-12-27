@@ -248,7 +248,7 @@ final class DictationSession {
         updateOffScreen()
     }
 
-    private var isOffScreen: Bool { !isVisible || isHostInBackground }
+    var isOffScreen: Bool { !isVisible || isHostInBackground }
 
     private func updateOffScreen() {
         guard isOffScreen, remoteID == nil, phase == .opening || phase == .recording else {

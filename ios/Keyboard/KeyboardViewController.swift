@@ -37,6 +37,8 @@ final class KeyboardViewController: UIInputViewController {
     /// 最後に使った面。フルアクセスが無くても覚えられるように、拡張の中に保存する
     private static let faceKey = "keyboardFace"
     private let session = DictationSession.shared
+    /// 録音中の文を整えておき、帯に出す
+    private let live = LivePolisher()
     /// 録音は画面をまたいで `DictationSession` が持つ。整形はこの画面の仕事
     private var phase: Phase {
         if pending != nil { return .polishing }
@@ -105,6 +107,8 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
+        live.onChange = { [weak self] in self?.render() }
+        live.canSend = { [weak self] in self?.canSendLive == true }
         // 録音中は触覚フィードバックが既定で止まるので、許可しておく
         try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
@@ -155,6 +159,7 @@ final class KeyboardViewController: UIInputViewController {
         isOnScreen = false
         // 整形を待っている間に閉じられたら、認識結果が消えないよう先に入力する
         insertPendingRaw()
+        live.reset()
         lastInserted = nil
         restorableRaw = nil
         // 試し書きの文はファイルに置いていないので、画面を閉じたら忘れる
@@ -389,6 +394,7 @@ final class KeyboardViewController: UIInputViewController {
         didCopy = false
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
+        live.reset()
         session.start()
     }
 
@@ -422,6 +428,16 @@ final class KeyboardViewController: UIInputViewController {
         canPolish = hasFullAccess && PolishSetting.isEnabled && APIKeyStore.read() != nil
     }
 
+    /// 録音中の文を渡して、話の切れ目ごとに整えさせる。画面外では送らない
+    private func updateLive() {
+        guard canSendLive else { return live.hold() }
+        live.update(heard: session.heard, mode: polishMode)
+    }
+
+    private var canSendLive: Bool { phase == .recording && isOnScreen && !session.isOffScreen && usesLive }
+
+    private var usesLive: Bool { canPolish && LivePolishSetting.isEnabled }
+
     private func polish(_ text: String, raw: String, isTest: Bool, apiKey: String,
                         replacing old: String? = nil) {
         let mode = polishMode
@@ -435,7 +451,13 @@ final class KeyboardViewController: UIInputViewController {
         polishTask = Task { @MainActor [weak self] in
             let result: Result<String, Error>
             do {
-                result = .success(try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey))
+                // 録音中に最後まで整え終わっていれば、それを使う
+                let ready = old == nil ? try await self?.live.result(for: raw, mode: mode) : nil
+                if let ready {
+                    result = .success(ready)
+                } else {
+                    result = .success(try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey))
+                }
             } catch {
                 result = .failure(error)
             }
@@ -443,11 +465,13 @@ final class KeyboardViewController: UIInputViewController {
             guard let self, !Task.isCancelled else { return }
             self.pending = nil
             self.polishTask = nil
+            let liveCount = self.live.count
+            self.live.reset()
             let ms = Int(Date().timeIntervalSince(startedAt) * 1000)
             switch result {
             case .success(let polished):
                 // 本文は個人的な内容を含むので、ログには文字数だけを残す
-                SharedLog.add("polish", "✅ 整形（\(mode.rawValue)、\(ms)ms、\(text.count)→\(polished.count)文字）")
+                SharedLog.add("polish", "✅ 整形（\(mode.rawValue)、\(ms)ms、\(text.count)→\(polished.count)文字、録音中に\(liveCount)回）")
                 if let old { return self.replace(old, with: polished, raw: raw) }
                 let notice = polished.isEmpty ? "フィラーだけだったので入力しませんでした"
                     : polished == text ? "入力しました（\(text.count)文字）"
@@ -500,6 +524,7 @@ final class KeyboardViewController: UIInputViewController {
         polishTask?.cancel()
         polishTask = nil
         pending = nil
+        live.reset()
         SharedLog.add("polish", "整形を中断")
         guard old == nil else { return finishSession(notice: "入れ直しをやめました") }
         deliver(text, raw: raw, isTest: isTest, notice: "整形をやめて、そのまま入力しました")
@@ -639,6 +664,7 @@ final class KeyboardViewController: UIInputViewController {
         guard mode != polishMode, phase != .finalizing, phase != .polishing else { return }
         polishMode = mode
         PolishMode.saved = polishMode
+        updateLive()
         // 保留中の文は帯に出したままにする
         notice = heldDraft != nil ? nil
             : "「\(polishMode.title)」に切り替えました" + (canRedo ? "。「入れ直す」で、今の文を整え直せます" : "")
@@ -906,15 +932,23 @@ final class KeyboardViewController: UIInputViewController {
                 keyboardView.showMic("", symbol: "circle.fill", style: .recording)
                 keyboardView.micButton.accessibilityLabel = "話してOK"
             } else {
-                keyboardView.showBand(heard, style: .transcript)
+                showHeard(heard, otherwise: .transcript)
                 keyboardView.showMic(hold ? "離すと確定" : "タップで停止", symbol: "stop.fill", style: .recording)
             }
         case .finalizing:
             let heard = session.heard
-            keyboardView.showBand(heard.isEmpty ? "変換中…" : heard, style: .settled)
+            if heard.isEmpty {
+                keyboardView.showBand("変換中…", style: .settled)
+            } else {
+                showHeard(heard, otherwise: .settled)
+            }
             keyboardView.showMic("変換中", symbol: nil, style: .busy)
         case .polishing:
-            keyboardView.showBand(pending?.text ?? "", style: .settled)
+            if let pending, pending.replacing == nil, let shown = live.display(for: pending.raw) {
+                keyboardView.showTranscript(polished: shown.polished, rest: shown.rest)
+            } else {
+                keyboardView.showBand(pending?.text ?? "", style: .settled)
+            }
             keyboardView.showMic("整形中", symbol: nil, style: .busy)
         }
         keyboardView.showMode(canPolish ? polishMode : nil, isEnabled: phase != .finalizing && phase != .polishing)
@@ -936,6 +970,17 @@ final class KeyboardViewController: UIInputViewController {
         keyboardView.copyButton.configuration?.baseForegroundColor = didCopy ? .systemGreen : .label
         keyboardView.copyButton.isHidden = phase != .idle || !hasFullAccess || copyText == nil
         keyboardView.restoreButton.isHidden = phase != .idle || (!holding && !canRedo && restorableRaw == nil)
+    }
+
+    /// 聞き取った文を帯に出す。録音中に整えているときは、整えた文と、まだの続きを分ける
+    private func showHeard(_ heard: String, otherwise style: KeyboardView.BandStyle) {
+        if let shown = live.display(for: heard) {
+            keyboardView.showTranscript(polished: shown.polished, rest: shown.rest)
+        } else if usesLive, live.isWorking {
+            keyboardView.showTranscript(polished: "", rest: heard)
+        } else {
+            keyboardView.showBand(heard, style: style)
+        }
     }
 
     /// 入力欄がダークの外観を求めているときは、端末がライトでも合わせる
@@ -998,6 +1043,7 @@ final class KeyboardViewController: UIInputViewController {
 
 extension KeyboardViewController: DictationSessionOwner {
     func dictationChanged() {
+        updateLive()
         render()
         resumeIfNeeded()
     }
@@ -1030,6 +1076,7 @@ extension KeyboardViewController: DictationSessionOwner {
             draftID = id
             enter(raw, isTest: isTest)
         case .ended(let notice):
+            live.reset()
             finishSession(notice: notice)
             resumeIfNeeded()
         }
