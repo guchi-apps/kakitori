@@ -31,7 +31,8 @@ final class LivePolisher {
     private var lastSent = ""
     private var latest: (source: String, text: String)?
     private var request: (source: String, task: Task<String, Error>)?
-    /// `reset` の後に、前の通信の結果を受け取らないための番号
+    /// `reset` の後に、前の通信の結果を受け取らないための番号。
+    /// 途中で切っても課金されるので、通信は取り消さず、使用量（`AIUsage`）だけ記録させる
     private var generation = 0
     private var failures = 0
     private var isPaused = false
@@ -68,7 +69,6 @@ final class LivePolisher {
     func reset() {
         hold()
         generation += 1
-        request?.task.cancel()
         request = nil
         latest = nil
         heard = ""
