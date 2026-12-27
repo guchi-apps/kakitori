@@ -77,7 +77,7 @@ final class AlphabetKeyboardView: UIView {
         space.setTitle("space", for: .normal)
         space.addAction(UIAction { [weak self] _ in self?.onAction?(.space) }, for: .touchUpInside)
         let enter = functionKey("改行", .enter)
-        let bottom = row([globeButton, other, kana, voice, space, enter])
+        let bottom = row([globeButton, kana, other, voice, space, enter])
         bottom.distribution = .fill
 
         let stack = UIStackView(arrangedSubviews: [top, middle, bottomKeys, bottom])
