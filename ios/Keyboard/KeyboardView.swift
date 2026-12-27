@@ -49,6 +49,10 @@ final class KeyboardView: UIView {
     let kanaButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     let alphabetButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
+    /// 長押しの一覧でモードを選んだときに呼ぶ
+    var onSelectMode: ((PolishMode) -> Void)?
+    /// 一覧に ✓ を付けたモード
+    private var menuMode: PolishMode?
     private let bandLabel = UILabel()
     /// 録音中にボタンの中へ出す、停止の印と音の波
     private let stopMark = UIImageView(image: UIImage(systemName: "stop.fill"))
@@ -97,7 +101,14 @@ final class KeyboardView: UIView {
         modeButton.configuration?.image = UIImage(systemName: mode.symbol)
         modeButton.accessibilityLabel = "整形のモード"
         modeButton.accessibilityValue = mode.title
-        modeButton.accessibilityHint = "タップすると「\(mode.next.title)」に切り替えます"
+        modeButton.accessibilityHint = "タップすると「\(mode.next.title)」に切り替えます。長押しで一覧から選べます"
+        // 開いている一覧が描き直しで閉じないように、モードが替わったときだけ作り直す
+        guard menuMode != mode else { return }
+        menuMode = mode
+        modeButton.menu = UIMenu(children: PolishMode.allCases.map { item in
+            UIAction(title: item.title, image: UIImage(systemName: item.symbol),
+                     state: item == mode ? .on : .off) { [weak self] _ in self?.onSelectMode?(item) }
+        })
     }
 
     func showMic(_ title: String, symbol: String?, style: MicStyle) {
@@ -169,6 +180,9 @@ final class KeyboardView: UIView {
             return attributes
         }
         modeButton.configuration = mode
+        // タップは順送りのまま、長押しで一覧を出す。並びは出る向きによらず「会話・メモ・Issue」
+        modeButton.showsMenuAsPrimaryAction = false
+        modeButton.preferredMenuElementOrder = .fixed
         for button in [copyButton, restoreButton, undoButton] {
             button.configuration = Self.bandButtonConfiguration()
         }
