@@ -40,7 +40,7 @@
 
 タスクトレイに常駐するアプリ。文字を入れたい場所にカーソルを置き、Ctrl+Alt+Space を押して話し、もう一度押すと、整えた文がその場所へ入る。**実機では未確認。**
 
-1. GitHub の Actions → CI の最新の実行 → 成果物 `kakitori-windows` をダウンロードして展開する（x64 の Windows 用。30日で消える）
+1. [`develop` への push で動いた CI の一覧](https://github.com/guchi-apps/kakitori/actions/workflows/ci.yml?query=branch%3Adevelop+event%3Apush+is%3Asuccess)を開き、いちばん上の実行の成果物 `kakitori-windows` をダウンロードして展開する（x64 の Windows 用。30日で消える）。Pull Request の実行の成果物は、マージ前の版なので使わない
 2. `kakitori.exe` を起動する。署名していないので、警告が出たら「詳細情報」→「実行」
 3. 初回は認識モデル（約574MB）を自動でダウンロードする
 4. トレイのアイコンを右クリック →「設定…」で Claude API のキーを保存する
