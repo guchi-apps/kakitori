@@ -541,7 +541,7 @@ final class FlickPadView: UIView {
     private let closeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     /// 一覧を開いている間は隠すビュー
     private var coveredViews: [UIView] = []
-    /// 候補の帯に重ねる「選んだ文を声で直す」
+    /// 候補の帯に重ねる「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
