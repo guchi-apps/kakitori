@@ -14,7 +14,7 @@ final class AlphabetKeyboardView: UIView {
     var onAction: ((KeyAction) -> Void)?
     let globeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
-    /// 上の空きに出す「選んだ文を声で直す」
+    /// 上の空きに出す「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
 
     private static let popupColor = UIColor {
