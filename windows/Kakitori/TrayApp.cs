@@ -56,7 +56,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 mode = (PolishMode)item.Tag!;
                 Settings.Mode = mode;
-                main.ShowMode(mode.Title());
+                main!.ShowMode(mode.Title());
                 foreach (var other in modes) other.Checked = other == item;
             };
             menu.Items.Add(item);
