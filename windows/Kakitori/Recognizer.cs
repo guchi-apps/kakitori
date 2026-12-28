@@ -36,16 +36,18 @@ internal sealed class Recognizer(string modelPath, GpuGuard gpu) : IDisposable
         factory = LoadCpu();
     }
 
-    public async Task<string> RecognizeAsync(float[] samples)
+    /// <summary>同時に2つは呼ばない（モデルとGPUの印を共有する）</summary>
+    public async Task<string> RecognizeAsync(float[] samples, CancellationToken cancellationToken = default)
     {
         // GPU から切り替えた直後の読み込みに失敗していたら、ここで読み込み直す
-        if (!usesGpu) return await TranscribeAsync(factory ??= LoadCpu(), samples);
+        if (!usesGpu) return await TranscribeAsync(factory ??= LoadCpu(), samples, cancellationToken);
         try
         {
             gpu.Begin();
-            return await TranscribeAsync(factory!, samples);
+            return await TranscribeAsync(factory!, samples, cancellationToken);
         }
-        catch (Exception)
+        // 打ち切りは GPU の失敗ではない
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // メモリ不足など。同じ録音を CPU でやり直し、終了するまで CPU を使う
             usesGpu = false;
@@ -53,7 +55,7 @@ internal sealed class Recognizer(string modelPath, GpuGuard gpu) : IDisposable
             // CPU の読み込みに失敗しても、破棄済みのモデルを残さない
             factory = null;
             factory = LoadCpu();
-            return await TranscribeAsync(factory, samples);
+            return await TranscribeAsync(factory, samples, cancellationToken);
         }
         finally
         {

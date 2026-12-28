@@ -77,6 +77,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `MainForm.cs` — 起動すると開くウィンドウ（準備の状況・録音ボタン・できた文とコピー。#301）。閉じても隠すだけ。2つ目の起動は名前付きイベント `kakitori-show` で開かせる。止めたときに自分の画面が前面なら貼り付けない。実機では未確認
   - ショートカットキー（`Hotkey.cs`・`SettingsForm.cs`。表記と保存の形は `Kakitori.Core/HotkeyChoice.cs`）は起動し直さずに登録し直せる。設定の欄を選んでいる間は登録を外す。Ctrl+A・C・V・X・Z は選べない
   - `Recognizer.cs` — 起動時にモデルを読み込み、Vulkan 版（GPU）で動かす。使えなければ CPU（#303）。GPU が無くても Whisper は黙って CPU で動くので、Whisper のログ（`using Vulkan…`）で見分ける。Whisper.net の版を上げるときは、この文言が変わっていないか確かめる。ドライバーの中で落ちると例外で受け取れないので、使っている間だけ印を置き（`Kakitori.Core/GpuGuard.cs`）、残っていたら次の起動から CPU にする。GPU のメモリ不足・古いドライバーでの動きと、常駐中のメモリの量は実機で未確認
+  - 録音中の表示（#310）: `Kakitori.Core/LivePreview.cs` が無音で区切って確定させ、未確定の部分だけを認識し直す（本番の認識と同時には動かさない。打ち切りは GPU の失敗と扱わない）。小窓（`StatusWindow.cs`）は画素ごとの透明度を持つウィンドウに自分で描き、透けは出した瞬間の後ろの画面をぼかしたもの。見た目はモノクロで控えめにする（利用者の指定）。実機の見た目・遅れ・CPU だけの PC での重さは未確認
   - 工程ごとの時間は `%LOCALAPPDATA%\kakitori\timings.txt`（`TimingLog.cs`）。文は書かない
 - `Kakitori.Tests/` — Core のテスト
 - 文字起こしは PC 内の Whisper（large-v3-turbo の量子化版。版と SHA-256 を固定して初回に取得）。音声は外へ送らない
