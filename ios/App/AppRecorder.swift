@@ -15,6 +15,11 @@ final class AppRecorder {
 
     private static let autoKey = "appRecordingAuto"
 
+    /// Bluetooth は音楽用の接続（A2DP）だけを許可する。通話用（HFP）を許すと、待機しているだけで
+    /// 車やイヤホンが通話モードになる（#221）。声は iPhone のマイクで録る
+    private static let standbyOptions: AVAudioSession.CategoryOptions =
+        [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP]
+
     private(set) var isStandingBy = false
     private(set) var isRecording = false
     private(set) var message: String?
@@ -23,6 +28,8 @@ final class AppRecorder {
     @ObservationIgnored private var microphone: AVAudioEngine?
     /// この録音で、音声の経路が変わってマイクを開き直した回数
     @ObservationIgnored private var reopenCount = 0
+    /// 録音のために、ほかのアプリの音量を下げているか
+    @ObservationIgnored private var isDucking = false
     @ObservationIgnored private var transcriber: Transcriber?
     @ObservationIgnored private var state: AppRecording.State?
     @ObservationIgnored private var heartbeat: Timer?
@@ -91,8 +98,7 @@ final class AppRecorder {
         message = nil
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default,
-                                    options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothHFP])
+            try configureSession(ducking: false)
             try session.setActive(true)
             try startKeepAlive()
         } catch {
@@ -116,6 +122,8 @@ final class AppRecorder {
 
     func stopStandby() {
         guard isStandingBy else { return }
+        // このあとセッションを止めるので、音量を戻すための開き直しは要らない
+        isDucking = false
         if isRecording { finish(text: state?.text ?? "", notice: "本体アプリの待機を終えました") }
         isStandingBy = false
         heartbeat?.invalidate()
@@ -126,6 +134,30 @@ final class AppRecorder {
         PiPController.shared.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         SharedLog.add("app", "待機を終了")
+    }
+
+    private func configureSession(ducking: Bool) throws {
+        let options = ducking ? Self.standbyOptions.union(.duckOthers) : Self.standbyOptions
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: options)
+    }
+
+    /// 下げた音量は、セッションを一度止めないと戻らないことがあるので、止めてから待機の設定で開き直す
+    private func restoreOthersVolume() {
+        guard isDucking else { return }
+        isDucking = false
+        keepAlive?.stop()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setActive(false, options: .notifyOthersOnDeactivation)
+            try configureSession(ducking: false)
+            try session.setActive(true)
+            try startKeepAlive()
+        } catch {
+            let ns = error as NSError
+            SharedLog.add("app", "録音後に待機へ戻れない: \(ns.domain) \(ns.code)")
+            stopStandby()
+            message = "録音のあと、待機に戻れませんでした"
+        }
     }
 
     /// 無音を鳴らし続けて、バックグラウンドでもアプリを動かしておく
@@ -148,9 +180,12 @@ final class AppRecorder {
         guard isStandingBy else { return }
         SharedLog.add("app", "音声の割り込み: \(began ? "開始" : "終了")")
         if began {
+            // 割り込み中はセッションを開き直せない。音量の設定は、割り込みが終わってから戻す
+            isDucking = false
             if isRecording { finishRecording() }
         } else {
             do {
+                try configureSession(ducking: false)
                 try AVAudioSession.sharedInstance().setActive(true)
                 keepAlive?.stop()
                 try startKeepAlive()
@@ -237,6 +272,14 @@ final class AppRecorder {
 
         reopenCount = 0
         do {
+            try configureSession(ducking: true)
+            isDucking = true
+        } catch {
+            // 音量を下げられなくても録音はする
+            let ns = error as NSError
+            SharedLog.add("app", "ほかの音量を下げられない: \(ns.domain) \(ns.code)")
+        }
+        do {
             try openMicrophone(for: transcriber)
         } catch {
             let ns = error as NSError
@@ -285,6 +328,7 @@ final class AppRecorder {
         microphone?.stop()
         microphone = nil
         isRecording = false
+        restoreOthersVolume()
     }
 
     private func finish(text: String, notice: String?) {

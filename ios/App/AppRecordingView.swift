@@ -22,7 +22,7 @@ struct AppRecordingView: View {
                     Text(message).foregroundStyle(Theme.danger)
                 }
             } footer: {
-                Text("一度待機を始めると、次からは kakitori を開くだけで待機します。iPhone を再起動した後や、kakitori を終了させた後は、一度開いてください。待機中は、別のアプリや入力欄へ移っても録音が続きます。「動画」の小窓は画面の端へ寄せて隠せます。閉じると待機も終わります。")
+                Text("一度待機を始めると、次からは kakitori を開くだけで待機します。iPhone を再起動した後や、kakitori を終了させた後は、一度開いてください。待機中は、別のアプリや入力欄へ移っても録音が続きます。声は iPhone のマイクで録り（Bluetooth のマイクは使いません）、録音中はほかの音楽が小さくなります。「動画」の小窓は画面の端へ寄せて隠せます。閉じると待機も終わります。")
             }
             .listRowBackground(Theme.card)
         }
