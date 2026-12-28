@@ -42,7 +42,8 @@ enum InputHistory {
     // MARK: - 書く（キーボード）
 
     /// 入力した文を記録し、履歴に残したときはその ID を返す。空の文（フィラーだけだった）は数えない。
-    /// `held` は、入力する前に `hold` で残した記録の ID。二重に残さず、入力した記録に置き換える
+    /// `held` は、入力する前に `hold` で残した記録の ID。二重に残さず、入力した記録に置き換える。
+    /// 残した後で履歴をオフにしていたら、「未入力」のまま残らないように消す
     @discardableResult
     static func record(text: String, raw: String, held: UUID? = nil, at date: Date = Date()) -> UUID? {
         guard !text.isEmpty else {
@@ -50,7 +51,11 @@ enum InputHistory {
             return nil
         }
         addToStats(characters: text.count, at: date)
-        guard isEnabled, let directory = directory() else { return nil }
+        guard isEnabled else {
+            if let held { delete(held) }
+            return nil
+        }
+        guard let directory = directory() else { return nil }
         let old = held.flatMap { fileName(of: $0, in: directory) }
         let entry = HistoryEntry(id: held ?? UUID(), date: date, text: text, raw: raw == text ? nil : raw)
         guard let new = add(entry, in: directory) else { return nil }
