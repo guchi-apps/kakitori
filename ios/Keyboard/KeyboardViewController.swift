@@ -692,7 +692,7 @@ final class KeyboardViewController: UIInputViewController {
         let original = current.original
         // やめたときも通信は取り消さない。途中で切っても課金されるので、使用量だけは記録させる
         Task { @MainActor [weak self] in
-            let result: Result<String, Error>
+            let result: Result<TextPolisher.Reply, Error>
             do {
                 result = .success(try await TextPolisher.edit(original, instruction: instruction, words: words,
                                                               apiKey: apiKey))

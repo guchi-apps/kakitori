@@ -31,6 +31,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 | ビルドが通るか | `ios/scripts/remote-build-check.sh` | サブPC（Tailscale 越しに Mac mini でビルド）か Mac |
 
 - `check-project.py` は `project.yml` の sources の実在・出典表記・API キーの混入だけを見る。**ビルドの代わりにはならない**
+- `remote-build-check.sh` の Mac 上の作業ディレクトリは既定が全 worktree 共通なので、並行するセッションがあると別の作業ツリーがビルドされうる。`MAC_WORK_DIR=/tmp/kakitori-ios-build-check-<Issue番号>` を付けて実行する
 - Swift を変えたら、PR を出す前に `remote-build-check.sh` を通す。Mac mini に届かず実行できなかったときは、PR に「ビルドしていない」と書く
 
 ## 構成
