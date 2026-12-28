@@ -82,6 +82,8 @@ final class AppState {
     private(set) var aiUsage: [String: [String: AITokens]] = [:]
     /// 単語帳に自分で登録・編集した語
     private(set) var words: [DictionaryWord] = []
+    /// キーボードだけで使う登録
+    private(set) var keyboardEntries: [KeyboardEntry] = []
     /// 履歴から自動で登録した語
     private(set) var autoWords: [String] = []
     private(set) var dismissedWords: [String] = []
@@ -132,6 +134,7 @@ final class AppState {
 
     func refreshDictionary() {
         words = WordDictionary.words
+        keyboardEntries = WordDictionary.keyboardEntries
         dismissedWords = WordDictionary.dismissed
         let texts = InputHistory.enteredTexts(in: entries)
         WordDictionary.refreshAutoWords(from: texts)
@@ -184,6 +187,25 @@ final class AppState {
     func deleteWord(_ word: DictionaryWord) {
         WordDictionary.words = WordDictionary.words.filter { $0.id != word.id }
         dismissWord(word.word)
+    }
+
+    /// 同じ ID があれば置き換え、無ければ足す
+    func saveKeyboardEntry(_ entry: KeyboardEntry) {
+        var all = WordDictionary.keyboardEntries
+        if let index = all.firstIndex(where: { $0.id == entry.id }) {
+            all[index] = entry
+        } else if all.count < WordDictionary.keyboardEntryLimit {
+            all.append(entry)
+        } else {
+            return
+        }
+        WordDictionary.keyboardEntries = all
+        refreshDictionary()
+    }
+
+    func deleteKeyboardEntry(_ entry: KeyboardEntry) {
+        WordDictionary.keyboardEntries = WordDictionary.keyboardEntries.filter { $0.id != entry.id }
+        refreshDictionary()
     }
 
     /// 自動で登録した語を消す。候補を「出さない」にするのも同じ

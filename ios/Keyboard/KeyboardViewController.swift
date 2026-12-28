@@ -345,16 +345,18 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 下線付きの文字列を、確定した文字で置き換える。setMarkedText → unmarkText で確定すると、
     /// すぐ後に続きの読みを setMarkedText したとき、確定した文字まで置き換わって消える（#122）
-    private func insertCommitted(_ text: String) {
+    private func insertCommitted(_ text: String, record: Bool = true) {
         textDocumentProxy.insertText(text)
-        recordTypedWords(text, isTest: composingIsTest)
+        if record { recordTypedWords(text, isTest: composingIsTest) }
     }
 
     /// 候補を確定する。読みが余れば、続けて入力中にする
     private func selectCandidate(_ index: Int) {
         stopDeletingAll()
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
-        insertCommitted(composer.commit(composer.candidates[index]))
+        let candidate = composer.candidates[index]
+        // 単語帳に登録した文字（メールアドレスなど）は、打った語の候補に数えない
+        insertCommitted(composer.commit(candidate), record: candidate.converted != nil)
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
