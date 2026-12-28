@@ -5,7 +5,7 @@ using Kakitori.Core;
 namespace Kakitori;
 
 /// <summary>
-/// 設定の保存先。API キーは DPAPI で Windows のユーザーに結び付けて暗号化し、平文ではどこにも書かない。
+/// 設定・履歴・単語帳の保存先。API キー・履歴・単語帳は DPAPI で Windows のユーザーに結び付けて暗号化し、平文ではどこにも書かない。
 /// </summary>
 internal static class Settings
 {
@@ -20,8 +20,29 @@ internal static class Settings
     public static readonly GpuGuard Gpu = new(Local);
     public static readonly TimingLog Timings = new(Path.Combine(Local, "timings.txt"));
 
+    private static readonly Protector Dpapi = new(
+        data => ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser),
+        data => ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser));
+
+    // 話した内容は、ほかの PC へ同期されない場所に置く
+    public static readonly History History = new(Path.Combine(Local, "history"), Dpapi);
+    public static readonly WordDictionary Words = new(Path.Combine(Roaming, "words.bin"), Dpapi);
+
     private static string KeyPath => Path.Combine(Roaming, "claude-api-key.bin");
     private static string ModePath => Path.Combine(Roaming, "mode.txt");
+
+    private static string HotkeyPath => Path.Combine(Roaming, "hotkey.txt");
+
+    public static HotkeyChoice Hotkey
+    {
+        get => (File.Exists(HotkeyPath) ? HotkeyChoice.Parse(File.ReadAllText(HotkeyPath)) : null)
+               ?? HotkeyChoice.Default;
+        set
+        {
+            Directory.CreateDirectory(Roaming);
+            File.WriteAllText(HotkeyPath, value.ToString());
+        }
+    }
 
     public static string? ApiKey
     {
@@ -30,8 +51,7 @@ internal static class Settings
             if (!File.Exists(KeyPath)) return null;
             try
             {
-                var data = ProtectedData.Unprotect(File.ReadAllBytes(KeyPath), null, DataProtectionScope.CurrentUser);
-                return Encoding.UTF8.GetString(data);
+                return Encoding.UTF8.GetString(Dpapi.Unprotect(File.ReadAllBytes(KeyPath)));
             }
             catch (CryptographicException)
             {
@@ -47,8 +67,25 @@ internal static class Settings
                 return;
             }
             Directory.CreateDirectory(Roaming);
-            var data = Encoding.UTF8.GetBytes(value.Trim());
-            File.WriteAllBytes(KeyPath, ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser));
+            File.WriteAllBytes(KeyPath, Dpapi.Protect(Encoding.UTF8.GetBytes(value.Trim())));
+        }
+    }
+
+    private static string NoPreviewPath => Path.Combine(Local, "no-live-preview");
+
+    /// <summary>話しながら文字を表示するか。PC の速さで決めるので、同期されない場所に置く</summary>
+    public static bool LivePreview
+    {
+        get => !File.Exists(NoPreviewPath);
+        set
+        {
+            if (value)
+            {
+                if (File.Exists(NoPreviewPath)) File.Delete(NoPreviewPath);
+                return;
+            }
+            Directory.CreateDirectory(Local);
+            File.WriteAllText(NoPreviewPath, "");
         }
     }
 

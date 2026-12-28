@@ -23,8 +23,8 @@ public class CoreTests
     private static string Reply(string text, string stopReason = "end_turn") =>
         JsonSerializer.Serialize(new { content = new[] { new { type = "text", text } }, stop_reason = stopReason });
 
-    private static Task<PolishResult> Polish(Stub stub, string? key = "test-key") =>
-        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, key);
+    private static Task<PolishResult> Polish(Stub stub, string? key = "test-key", DictionaryWord[]? words = null) =>
+        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, words ?? [], key);
 
     [Fact]
     public async Task 本文をタグで包んで送り_整えた文を返す()
@@ -36,6 +36,18 @@ public class CoreTests
         Assert.Equal("<transcript>えーと明日行きます</transcript>",
                      sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         Assert.Equal(PolishMode.Talk.Prompt(), sent.RootElement.GetProperty("system").GetString());
+    }
+
+    [Fact]
+    public async Task 登録した単語を指示の末尾に足す()
+    {
+        var stub = new Stub(HttpStatusCode.OK, Reply("明日行きます。"));
+        await Polish(stub, words: [new("カキトリ", ["書き鳥", "柿取り"]), new("サンプル", [])]);
+
+        using var sent = JsonDocument.Parse(stub.Sent!);
+        var system = sent.RootElement.GetProperty("system").GetString()!;
+        Assert.StartsWith(PolishMode.Talk.Prompt() + "\n\nユーザーの単語帳", system);
+        Assert.EndsWith("\n- カキトリ（誤認識の例: 書き鳥、柿取り）\n- サンプル", system);
     }
 
     [Fact]
@@ -147,5 +159,96 @@ public class GpuGuardTests : IDisposable
         var lines = File.ReadAllLines(path);
         Assert.Equal(500, lines.Length);
         Assert.EndsWith("\t文字起こし\tGPU\t1.2秒\t録音 6.0秒", lines[^1]);
+    }
+
+    [Fact]
+    public void ショートカットキーは表記と保存した形から戻せる()
+    {
+        Assert.Equal("Ctrl+Alt+Space", HotkeyChoice.Default.Title);
+        var choice = new HotkeyChoice(0x78, Control: true, Alt: false, Shift: true);
+        Assert.Equal("Ctrl+Shift+F9", choice.Title);
+        Assert.Equal(choice, HotkeyChoice.Parse(choice.ToString()));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("0:65")] // 修飾キーなし
+    [InlineData("4:65")] // Shift だけ
+    [InlineData("1:86")] // Ctrl+V は貼り付けに使う
+    [InlineData("1:67")] // Ctrl+C
+    [InlineData("3:17")] // 修飾キーだけ
+    public void 使えないショートカットキーは読まない(string text) => Assert.Null(HotkeyChoice.Parse(text));
+
+    [Fact]
+    public void 声の大きさは無音が0で大きい音が1()
+    {
+        Assert.Equal(0, Audio.Level(Array.Empty<byte>()));
+        Assert.Equal(0, Audio.Level(new byte[3200]));
+        // 振幅が約半分の矩形波
+        var loud = Enumerable.Range(0, 1600).SelectMany(_ => new byte[] { 0x00, 0x40 }).ToArray();
+        Assert.Equal(1, Audio.Level(loud));
+    }
+}
+
+public class LivePreviewTests
+{
+    private static float[] Voice(double seconds) =>
+        Enumerable.Repeat(0.5f, (int)(Audio.SampleRate * seconds)).ToArray();
+
+    private static float[] Silence(double seconds) => new float[(int)(Audio.SampleRate * seconds)];
+
+    /// <summary>渡された長さ（秒）を文字にする認識の代わり</summary>
+    private static LivePreview Preview() => new((samples, _) =>
+        Task.FromResult($"[{Math.Round((double)samples.Length / Audio.SampleRate)}]"));
+
+    [Fact]
+    public async Task 切れ目で確定して_続きだけを認識する()
+    {
+        var preview = Preview();
+        float[] all = [.. Voice(2), .. Silence(0.8), .. Voice(3)];
+        Assert.Equal("[2][3]", await preview.UpdateAsync(all, default));
+        // 無音の真ん中の近くで切る
+        Assert.InRange(preview.Position, Audio.SampleRate * 2, Audio.SampleRate * 3);
+
+        float[] longer = [.. all, .. Voice(1)];
+        Assert.Equal("[2][4]", await preview.UpdateAsync(longer[preview.Position..], default));
+    }
+
+    [Fact]
+    public async Task 切れ目が無くても長ければ区切る()
+    {
+        var preview = Preview();
+        await preview.UpdateAsync(Voice(20), default);
+        Assert.InRange(preview.Position, Audio.SampleRate * 12, Audio.SampleRate * 15);
+    }
+
+    [Fact]
+    public async Task 無音と短い音声は認識しない()
+    {
+        var preview = new LivePreview((_, _) => throw new InvalidOperationException());
+        Assert.Equal("", await preview.UpdateAsync(Voice(0.5), default));
+        Assert.Equal("", await preview.UpdateAsync(Silence(3), default));
+    }
+
+    [Fact]
+    public async Task 打ち切ったら文を確定しない()
+    {
+        using var source = new CancellationTokenSource();
+        var preview = new LivePreview((_, _) =>
+        {
+            source.Cancel();
+            return Task.FromResult("途中");
+        });
+        float[] all = [.. Voice(2), .. Silence(1)];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.UpdateAsync(all, source.Token));
+        Assert.Equal(0, preview.Position);
+    }
+
+    [Fact]
+    public void 文字ごとに折り返して末尾の行を返す()
+    {
+        Assert.Equal(["うえ", "おか", "きく"], TextWrap.LastLines("あいうえおかきく", 2, _ => 1, 3));
+        Assert.Empty(TextWrap.LastLines("", 2, _ => 1, 3));
     }
 }
