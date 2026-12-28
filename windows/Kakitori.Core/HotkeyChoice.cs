@@ -8,6 +8,9 @@ public sealed record HotkeyChoice(int Key, bool Control, bool Alt, bool Shift)
     /// <summary>選んだ文への声の指示に使う組み合わせ。変えられないので、録音のキーには選べない</summary>
     public static readonly HotkeyChoice Edit = new(0x20, Control: true, Alt: true, Shift: true);
 
+    /// <summary>以前の版で録音のキーに選べた指示のキーが、保存されたまま残っている</summary>
+    public static bool IsTaken(string saved) => saved.Trim() == Edit.ToString();
+
     public string Title =>
         (Control ? "Ctrl+" : "") + (Alt ? "Alt+" : "") + (Shift ? "Shift+" : "") + (KeyName(Key) ?? "?");
 

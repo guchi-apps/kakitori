@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Kakitori.Core;
 
 namespace Kakitori;
 
@@ -40,6 +41,7 @@ internal static class Paster
 
     /// <summary>
     /// target で選ばれている文を、コピーのキー操作で読む。選ばれていない・コピーできないときは null。
+    /// 選んでいないのに行をコピーするエディタは、目印が付いていれば選ばれていない扱いにする。
     /// Ctrl+C は、ターミナルで動いている処理を止めるので使わない。クリップボードの文字は元へ戻す（文字以外は戻せない）。
     /// </summary>
     public static async Task<string?> ReadSelectionAsync(IntPtr target)
@@ -54,7 +56,7 @@ internal static class Paster
         if (GetClipboardSequenceNumber() == before) return null;
         // 形式ごとに分けて書き込むアプリがあるので、書き終わるのを待つ
         await Task.Delay(100);
-        var text = ReadClipboard();
+        var text = IsLineCopy() ? null : ReadClipboard();
         Restore(previous);
         return text;
     }
@@ -75,6 +77,15 @@ internal static class Paster
         // 空の文は貼り付けられない
         if (text.Length == 0) return Send((ushort)Keys.Delete);
         return await PasteAsync(text, target);
+    }
+
+    private static bool IsLineCopy()
+    {
+        if (Clipboard.GetDataObject() is not { } data) return false;
+        var formats = data.GetFormats(false);
+        var chromium = formats.Contains(LineCopy.ChromiumCustomData)
+            ? (data.GetData(LineCopy.ChromiumCustomData, false) as MemoryStream)?.ToArray() : null;
+        return LineCopy.IsWholeLine(formats, chromium);
     }
 
     private static string? ReadClipboard() => Clipboard.ContainsText() ? Clipboard.GetText() : null;

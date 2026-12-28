@@ -124,9 +124,15 @@ internal sealed class TrayApp : ApplicationContext
         meter.Tick += (_, _) => ShowRecording();
         RegisterHotkey();
         ShowMain();
-        if (!hotkey.IsRegistered) Notify($"{choice.Title} を登録できません。ほかのアプリが使っています");
-        else if (!editHotkey.IsRegistered) Notify($"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています");
-        else if (crashed) Notify("前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます");
+        var notice = !hotkey.IsRegistered ? $"{choice.Title} を登録できません。ほかのアプリが使っています"
+            : !editHotkey.IsRegistered ? $"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています"
+            : crashed ? "前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます"
+            : null;
+        // 1回しか知らせないので、ほかの通知があっても一緒に出す
+        if (Settings.ResetTakenHotkey())
+            notice = $"{HotkeyChoice.Edit.Title} は声の指示に使うため、録音のキーを {HotkeyChoice.Default.Title} に戻しました。「設定…」で変えられます"
+                     + (notice is null ? "" : $"\n{notice}");
+        if (notice is not null) Notify(notice);
         _ = PrepareModelAsync();
     }
 
@@ -182,8 +188,10 @@ internal sealed class TrayApp : ApplicationContext
             main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {HotkeyChoice.Edit.Title} は、ほかのアプリが使っています）", canRetry: true);
         else main.ShowHotkey(Light.Bad, $"{choice.Title} はほかのアプリが使っています", canRetry: true);
         tray.Text = TrayText;
+        var instruction = editHotkey.IsRegistered
+            ? $"文を選んで {HotkeyChoice.Edit.Title} を押すと、声で直す・質問することができます。" : "";
         main.ShowUsage(hotkey.IsRegistered
-            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。文を選んで {HotkeyChoice.Edit.Title} を押すと、声で直す・質問することができます。閉じてもタスクトレイに残ります。"
+            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。{instruction}閉じてもタスクトレイに残ります。"
             : "使い方: ショートカットキーが使えないあいだは、上のボタンで録音して「コピー」で貼り付けてください。閉じてもタスクトレイに残ります。");
     }
 
