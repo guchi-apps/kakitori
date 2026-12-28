@@ -52,6 +52,24 @@ internal static class Settings
         }
     }
 
+    private static string NoPreviewPath => Path.Combine(Local, "no-live-preview");
+
+    /// <summary>話しながら文字を表示するか。PC の速さで決めるので、同期されない場所に置く</summary>
+    public static bool LivePreview
+    {
+        get => !File.Exists(NoPreviewPath);
+        set
+        {
+            if (value)
+            {
+                if (File.Exists(NoPreviewPath)) File.Delete(NoPreviewPath);
+                return;
+            }
+            Directory.CreateDirectory(Local);
+            File.WriteAllText(NoPreviewPath, "");
+        }
+    }
+
     public static PolishMode Mode
     {
         get => File.Exists(ModePath) && Enum.TryParse<PolishMode>(File.ReadAllText(ModePath), out var mode)

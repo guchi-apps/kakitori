@@ -36,6 +36,9 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>直前に入力した文。貼り付けられなかったときに取り出す。メモリにだけ持つ</summary>
     private string? lastText;
     private SettingsForm? settings;
+    /// <summary>録音中の途中の文字起こし。本番の認識と同時に動かさないよう、終わるのを待ってから使う</summary>
+    private CancellationTokenSource? previewing;
+    private Task preview = Task.CompletedTask;
 
     public TrayApp()
     {
@@ -57,6 +60,9 @@ internal sealed class TrayApp : ApplicationContext
         copyLast = new ToolStripMenuItem("直前の文をコピー", null, (_, _) => Paster.Copy(lastText!)) { Enabled = false };
         menu.Items.Add(copyLast);
         menu.Items.Add(new ToolStripSeparator());
+        var live = new ToolStripMenuItem("話しながら文字を表示する") { CheckOnClick = true, Checked = Settings.LivePreview };
+        live.CheckedChanged += (_, _) => Settings.LivePreview = live.Checked;
+        menu.Items.Add(live);
         menu.Items.Add(speed);
         menu.Items.Add(compare);
         var crashed = Settings.Gpu.DisableAfterCrash();
@@ -109,8 +115,33 @@ internal sealed class TrayApp : ApplicationContext
         recorder.Start();
         state = State.Recording;
         tray.Icon = recordingIcon;
-        status.Display($"録音中（{HotkeyName} で終了）");
+        var showText = Settings.LivePreview;
+        status.ShowRecording($"{HotkeyName} で終了", () => recorder.Level, showText);
         limit.Start();
+        if (!showText) return;
+        previewing = new CancellationTokenSource();
+        preview = PreviewAsync(previewing.Token);
+    }
+
+    private async Task PreviewAsync(CancellationToken token)
+    {
+        try
+        {
+            // 読み込みの失敗は PreloadAsync と FinishAsync が知らせる
+            var recognizer = await LoadRecognizerAsync().WaitAsync(token);
+            var live = new LivePreview((samples, cancel) => Task.Run(() => recognizer.RecognizeAsync(samples, cancel)));
+            while (true)
+            {
+                await Task.Delay(700, token);
+                var text = await live.UpdateAsync(recorder.Read(live.Position), token);
+                token.ThrowIfCancellationRequested();
+                status.ShowTranscript(text);
+            }
+        }
+        catch (Exception)
+        {
+            // 打ち切りか失敗。途中の表示が出せなくても、録音と最後の文字起こしは続ける
+        }
     }
 
     private async Task FinishAsync()
@@ -120,7 +151,10 @@ internal sealed class TrayApp : ApplicationContext
         tray.Icon = idleIcon;
         // 止めた時点で使っていた画面を、貼り付け先にする
         var target = Paster.ForegroundWindow;
+        previewing?.Cancel();
+        status.ShowWorking("文字起こし中");
         var samples = await recorder.StopAsync();
+        await preview;
         if (!Audio.HasSpeech(samples))
         {
             Notify("声が入っていません。マイクの設定を確かめてください");
@@ -128,9 +162,9 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        if (LoadRecognizerAsync() is { IsCompleted: false }) status.Display("認識モデルを読み込み中…");
+        if (LoadRecognizerAsync() is { IsCompleted: false }) status.ShowWorking("認識モデルを読み込み中");
         var recognizer = await LoadRecognizerAsync();
-        status.Display($"文字起こし中（{recognizer.Device}）…");
+        status.ShowWorking("文字起こし中", recognizer.Device);
         var audio = TimeSpan.FromSeconds((double)samples.Length / Audio.SampleRate);
         var wasGpu = recognizer.UsesGpu;
         var watch = Stopwatch.StartNew();
@@ -147,7 +181,8 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        status.Display("整えています…");
+        status.ShowTranscript(transcript);
+        status.ShowWorking("整えています");
         var apiKey = Settings.ApiKey;
         watch.Restart();
         var result = await new ClaudePolisher(apiClient).PolishAsync(transcript, mode, apiKey);
@@ -171,7 +206,7 @@ internal sealed class TrayApp : ApplicationContext
         if (compare.Checked && recognizer.UsesGpu)
         {
             compare.Checked = false;
-            status.Display("CPU の時間を測っています…");
+            status.ShowWorking("CPU の時間を測っています");
             var cpu = await Task.Run(() => recognizer.MeasureCpuAsync(samples));
             Settings.Timings.Add("文字起こし（比較）", "CPU", cpu, audio);
             Notify($"録音 {TimingLog.Seconds(audio)}の文字起こし: GPU {TimingLog.Seconds(recognition)}・CPU {TimingLog.Seconds(cpu)}");
@@ -182,10 +217,11 @@ internal sealed class TrayApp : ApplicationContext
     private void Reset()
     {
         limit.Stop();
+        previewing?.Cancel();
         recorder.Cancel();
         state = State.Idle;
         tray.Icon = idleIcon;
-        status.Hide();
+        status.Dismiss();
     }
 
     /// <summary>モデルを取得した後に、読み込みまで済ませる。失敗していたらやり直す</summary>
@@ -283,9 +319,10 @@ internal sealed class TrayApp : ApplicationContext
         tray.Visible = false;
         tray.Dispose();
         hotkey.Dispose();
+        previewing?.Cancel();
         recorder.Cancel();
         // 認識の途中で解放すると落ちるので、そのときはプロセスの終了に任せる
-        if (state != State.Working && recognizerTask is { IsCompletedSuccessfully: true }) recognizerTask.Result.Dispose();
+        if (state != State.Working && preview.IsCompleted && recognizerTask is { IsCompletedSuccessfully: true }) recognizerTask.Result.Dispose();
         // 使っている途中でも、自分で終了したときは落ちた扱いにしない
         Settings.Gpu.End();
         base.ExitThreadCore();
