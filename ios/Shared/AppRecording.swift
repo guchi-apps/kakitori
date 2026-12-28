@@ -27,6 +27,7 @@ enum AppRecording {
     }
 
     private static let heartbeatKey = "appRecordingHeartbeat"
+    private static let wantedKey = "appRecordingWanted"
     private static let requestKey = "appRecordingRequest"
     private static let requestedAtKey = "appRecordingRequestedAt"
     private static let stopKey = "appRecordingStop"
@@ -44,6 +45,17 @@ enum AppRecording {
     static func beat() { AppGroup.defaults?.set(Date(), forKey: heartbeatKey) }
 
     static func stopBeating() { AppGroup.defaults?.removeObject(forKey: heartbeatKey) }
+
+    /// 利用者が待機を始めて、まだ「待機を終える」を押していない。本体アプリは終了させられると何も書けないので、
+    /// 止まったことではなく、待機していてほしいことを残す
+    static var isWanted: Bool {
+        get { AppGroup.defaults?.bool(forKey: wantedKey) ?? false }
+        set { AppGroup.defaults?.set(newValue, forKey: wantedKey) }
+    }
+
+    /// 待機しているはずなのに止まっている（ほかの小窓に替わった・終了した・再起動した）。
+    /// キーボードだけの録音になるので、アプリを移っている間の声は入らない
+    static var isLapsed: Bool { isWanted && !isAvailable }
 
     // MARK: - 開始と停止の依頼
     // Darwin Notification は中身も送り元も持たないので、どの録音への合図かは App Group の番号で決める
