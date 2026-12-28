@@ -105,6 +105,9 @@ internal sealed class SettingsForm : Form
 
     public void SelectHotkey() => ActiveControl = hotkey;
 
+    private void ShowApiKey(bool saved) =>
+        current.Text = saved ? "保存済みです" : "未設定です（認識結果をそのまま入力します）";
+
     // ほかの画面へ移る間は、登録を戻す
     protected override void OnDeactivate(EventArgs e)
     {
