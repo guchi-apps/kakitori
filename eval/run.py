@@ -59,7 +59,8 @@ for name in ("luna", "terra"):
     MODELS[f"{name}-codex"] = {"provider": "codex", "price": (0.0, 0.0), "params": {
         "model": MODELS[name]["params"]["model"], "reasoning": {"effort": "low"}}}
 # ログイン済みの Claude Code で呼ぶ。API キーは要らない。応答時間は CLI が報告する API の時間で、起動は含まない。
-MODELS["sonnet-cli"] = {"provider": "claude-cli", "price": (0.0, 0.0), "params": MODELS["sonnet"]["params"]}
+for name in ("sonnet", "haiku"):
+    MODELS[f"{name}-cli"] = {"provider": "claude-cli", "price": (0.0, 0.0), "params": MODELS[name]["params"]}
 CLI = {"codex": "Codex・サブスク枠", "claude-cli": "Claude Code 経由"}
 
 
