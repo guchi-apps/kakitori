@@ -5,7 +5,7 @@ namespace Kakitori;
 
 /// <summary>
 /// タスクトレイに常駐し、ショートカットキーで録音 → 認識 → 整形 → 貼り付けを行う。
-/// 認識結果と整形結果は、ファイルにもログにも残さない。
+/// 認識結果と整形結果は、履歴（オンのとき。暗号化する）のほかには、ファイルにもログにも残さない。
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
@@ -41,6 +41,8 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>直前に入力した文。貼り付けられなかったときに取り出す。メモリにだけ持つ</summary>
     private string? lastText;
     private SettingsForm? settings;
+    private HistoryForm? history;
+    private DictionaryForm? dictionary;
 
     public TrayApp()
     {
@@ -64,6 +66,8 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         copyLast = new ToolStripMenuItem("直前の文をコピー", null, (_, _) => Paster.Copy(lastText!)) { Enabled = false };
         menu.Items.Add(copyLast);
+        menu.Items.Add("履歴…", null, (_, _) => Open(ref history));
+        menu.Items.Add("単語帳…", null, (_, _) => Open(ref dictionary));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(speed);
         menu.Items.Add(compare);
@@ -248,27 +252,35 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
+        var words = LoadWords();
+        var text = WordDictionary.Apply(transcript, words);
         status.Display("整えています…");
         var apiKey = Settings.ApiKey;
         watch.Restart();
-        var result = await new ClaudePolisher(apiClient).PolishAsync(transcript, mode, apiKey);
+        var result = await new ClaudePolisher(apiClient).PolishAsync(text, mode, words, apiKey);
         if (apiKey is not null)
         {
             Settings.Timings.Add("整形", "API", watch.Elapsed);
             speed.Text += $"・整形 {TimingLog.Seconds(watch.Elapsed)}";
         }
         var pasted = true;
+        var recorded = true;
         if (result.Text.Length > 0)
         {
             lastText = result.Text;
             copyLast.Enabled = true;
             main.ShowResult(result.Text);
+            // 貼り付けに失敗しても取り出せるように、先に残す
+            recorded = Settings.History.Add(result.Text, transcript, DateTimeOffset.Now);
             if (!own) pasted = await Paster.PasteAsync(result.Text, target);
+            // 読めないと確認の画面が出るので、貼り付けた後にする
+            if (history is { IsDisposed: false }) history.Reload();
         }
         // 通知は後のもので上書きされるので、1つにまとめる
         var unpolished = result.Notice is null ? "" : $"{result.Notice}整えていません。";
         if (!pasted) Notify($"{unpolished}貼り付け先が変わったため、クリップボードに入れました");
         else if (result.Notice is not null) Notify($"{result.Notice}、認識結果をそのまま{(own ? "表示し" : "入力し")}ました");
+        else if (!recorded) Notify("入力した文を履歴に保存できませんでした");
 
         if (compare.Checked && recognizer.UsesGpu)
         {
@@ -402,6 +414,26 @@ internal sealed class TrayApp : ApplicationContext
         settings.Show();
         settings.Activate();
         if (selectHotkey) settings.SelectHotkey();
+    }
+
+    /// <summary>単語帳を読めなくても、文の入力は続ける</summary>
+    private static List<DictionaryWord> LoadWords()
+    {
+        try
+        {
+            return Settings.Words.Load();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static void Open<T>(ref T? form) where T : Form, new()
+    {
+        if (form is null or { IsDisposed: true }) form = new T();
+        form.Show();
+        form.Activate();
     }
 
     protected override void ExitThreadCore()

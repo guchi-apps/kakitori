@@ -116,7 +116,7 @@ begin
   RegDeleteValue(HKCU, '{#RunKey}', 'kakitori');
   { 画面を出さないアンインストールでは聞かずに残す }
   if UninstallSilent then Exit;
-  if MsgBox('設定・API キー・認識モデル（約574MB）も消しますか？' + #13#10 +
+  if MsgBox('設定・API キー・履歴・単語帳・認識モデル（約574MB）も消しますか？' + #13#10 +
             '「いいえ」を選ぶと残り、入れ直したときにそのまま使えます。',
             mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
