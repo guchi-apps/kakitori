@@ -1,6 +1,6 @@
 # 整形プロンプトとモデルの評価（#6）
 
-端末内の音声認識の結果を Claude API で整える（#7）ための、プロンプトとモデルを決めた記録。
+端末内の音声認識の結果を Claude API で整える（#7）ための、プロンプトとモデルを決めた記録。かなの手入力の変換の比較は [`kana/README.md`](kana/README.md)。
 
 ## 結論
 
@@ -98,6 +98,30 @@
 
 記録は [`results/20261227-1638-cases-edit.md`](results/20261227-1638-cases-edit.md)。
 
+### 質問にも答える（#232）
+
+2026-12-28、質問の 8 件と `<count>`（改行を除く文字数）を足した 29 件 × 3 回、Claude Code 経由の Sonnet 5.6。上の 21 件の結果は、指示が「直す」だけだったときのもの。
+
+- 正解を決めた 14 件は 42/42 で完全一致。必須・禁止語は 86/87 で、外れた 1 件は「これを」が落ちたもの
+- 質問には `<answer>` を付けて答え、「英語にしてもらえる？」は直す指示として扱った（3/3）。文字数は渡した数を答えた
+- 応答時間は中央値 0.74 秒、95% 1.00 秒。実際の音声認識の結果では確かめていない
+
+記録は [`results/20261228-0230-cases-edit.md`](results/20261228-0230-cases-edit.md)。
+
+### 長い文と大まかな指示（#231）
+
+2026-12-28、[`cases-edit-long.jsonl`](cases-edit-long.jsonl) の 8 件 × 2 回、Claude Code 経由の Sonnet 5.6、6 並列。文は似た段落を並べた架空のもの。
+
+| 指示 | 約 1,900 字 | 約 4,000 字 | 約 6,000 字 |
+|---|---|---|---|
+| 要約 | 1.6〜1.8 秒 | 1.9〜3.7 秒 | 3.8〜4.0 秒 |
+| 全部を書き直す | 11.0〜12.0 秒 | 18.9〜20.6 秒 | 29.1〜29.5 秒 |
+
+- それまでの上限（2,000 字まで・25 秒・`max_tokens` 4096）では、約 4,000 字の書き直しの出力が 4,000 トークン前後で上限に掛かり、約 6,000 字は時間も超える。6,000 字まで・10 + 文字数 ÷ 100 秒（最長 60 秒）・`max_tokens` 2048 + 文字数 × 2（最低 4096）にした
+- 前のプロンプトでは、約 1,900 字に「いい感じに直して」で `<unclear>` が返った（1 回中 1 回）。要約と大まかな指示の扱いを書き足し、2 回とも直した文が返った
+- 約 4,000 字の一語だけの置き換えは、2 回とも残りの文を変えなかった
+- 短い文の 21 件 × 3 回は、完全一致 42/42、必須・禁止語 62/63 で変わらない（[結果](results/20261228-0231-cases-edit.md)）。長い文の記録は [`results/20261228-0231-cases-edit-long.md`](results/20261228-0231-cases-edit-long.md)
+
 ## OpenAI のモデル（品質だけの参考値）
 
 2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
@@ -118,6 +142,25 @@
   - 費用。Codex は自分の指示文を足すので、1 回の入力が約 8,800 トークンになる
   - 回数が 1 回だけなので、揺れは分からない
 - `gpt-6-luna` を採るか決めるには、OpenAI の API キーで `python3 eval/run.py --models luna`（348 リクエストの半分。費用は数セント）
+
+## ChatGPT のサブスク枠を API で試す（#239）
+
+OpenAI の「[Sign in with ChatGPT](https://developers.openai.com/siwc)」は、Plus・Pro の利用者が自分のプランの枠を、オープンソースでローカル動作のアプリから使える仕組み。上の Codex CLI 経由では測れなかった応答時間を、同じ Responses API を直接呼んで測れる。アプリに入れるかは、この結果を見て決める。
+
+```bash
+python3 eval/siwc.py login    # 表示した URL を開いて許可し、移った先の URL を貼る
+python3 eval/siwc.py models   # 選べるモデル
+python3 eval/run.py --models luna-plan --prompts rules
+```
+
+- ほかのモデルは `--plan-slugs <models で出た名前>`。推論の強さは `none` で送る。断られたら `--plan-effort low`
+- 利用枠を使うので、`--repeat 1` から始めるとよい。費用は表に出ない
+- トークンは `~/.config/kakitori-eval/chatgpt.json`（本人だけが読める）に置く。やめるときはこのファイルを消し、ChatGPT の設定でアプリの接続を外す
+- 2026-12-28 の時点で公式の資料から分かること・分からないこと:
+  - 戻り先は `http://127.0.0.1` のみ。iOS のアプリから使う方法は書かれていない
+  - 対象は「オープンソースでローカル動作のアプリ」と選ばれた事業者。定義は書かれておらず、このリポジトリはライセンスを置いていない
+  - 使える国の一覧は無い
+  - 要求は `store: false`・`stream: true` が必須で、`max_output_tokens`・`temperature` は指定できない
 
 ## #7 へ引き継ぐこと
 
@@ -168,6 +211,7 @@ API キーが無ければ、ログイン済みの Claude Code で呼べる。
 python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl --jobs 4
 python3 eval/run.py --models sonnet-cli --prompts issue --cases eval/cases-issue.jsonl --jobs 4
 python3 eval/run.py --models sonnet-cli --prompts edit --cases eval/cases-edit.jsonl --jobs 4
+python3 eval/run.py --models sonnet-cli --prompts edit --cases eval/cases-edit-long.jsonl --jobs 4
 ```
 
 `--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。`--cases eval/cases-long.jsonl` で長い入力を測る。結果は `eval/results/` に日時の名前で残る。

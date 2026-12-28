@@ -36,9 +36,9 @@ struct HomeView: View {
 
             if state.historyEnabled && !state.historyNoticeSeen {
                 HistoryNoticeCard()
-            } else if !state.autoWords.isEmpty && !state.autoWordsNoticeSeen {
-                // 履歴を残さない設定でも、前の履歴から登録した語があれば知らせる
-                AutoWordsNoticeCard()
+            } else if state.needsWordSendNotice {
+                // 履歴を残さない設定でも、前の履歴から送る語や登録した語があれば知らせる
+                WordSendNoticeCard()
             }
 
             if pending > 0 { SetupCard() }
@@ -240,14 +240,18 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。残したくないときは設定で止められます。")
+            Text("話した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。入力しないまま終わった文も「未入力」として残ります。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
                 .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
-                Button("わかった") { close() }
+                Button("わかった") {
+                    state.historyNoticeSeen = true
+                    state.wordSendNoticeSeen = true
+                }
                     .buttonStyle(AccentButtonStyle())
+                // 止めるために開く人がいるので、単語の送信はまだ確認済みにしない
                 Button("設定を開く") {
-                    close()
+                    state.historyNoticeSeen = true
                     state.tab = .settings
                 }
                 .buttonStyle(AccentButtonStyle(prominent: false))
@@ -255,30 +259,21 @@ private struct HistoryNoticeCard: View {
         }
         .card(padding: 14)
     }
-
-    /// この案内は単語の送信にも触れているので、そちらの案内も見たことにする
-    private func close() {
-        state.historyNoticeSeen = true
-        state.autoWordsNoticeSeen = true
-    }
 }
 
-private struct AutoWordsNoticeCard: View {
+private struct WordSendNoticeCard: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardLabel(title: "単語帳に自動で登録した語があります", detail: nil)
-            Text("履歴によく出る固有名詞を単語帳に自動で登録しています。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。送りたくない語は、設定の単語帳で削除できます。")
+            CardLabel(title: "よく出る固有名詞を単語帳に登録します", detail: nil)
+            Text("履歴によく出る固有名詞を単語帳に自動で登録します。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。判定の送信は「わかった」を押すまで始めません。送りたくないときは設定で整形をオフにでき、登録した語は単語帳で削除できます。")
                 .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
-                Button("わかった") { state.autoWordsNoticeSeen = true }
+                Button("わかった") { state.wordSendNoticeSeen = true }
                     .buttonStyle(AccentButtonStyle())
-                Button("設定を開く") {
-                    state.autoWordsNoticeSeen = true
-                    state.tab = .settings
-                }
+                Button("設定を開く") { state.tab = .settings }
                 .buttonStyle(AccentButtonStyle(prominent: false))
             }
         }
@@ -337,6 +332,9 @@ struct EntryText: View {
                 HStack(spacing: 10) {
                     Text(DateText.time(entry.date))
                     Text("\(entry.text.count)文字")
+                    if entry.isHeld == true {
+                        Text("未入力").font(Theme.font(.caption, .bold)).foregroundStyle(Theme.danger)
+                    }
                     if entry.raw != nil {
                         Text("修正あり").font(Theme.font(.caption, .bold)).foregroundStyle(Theme.tint)
                     }

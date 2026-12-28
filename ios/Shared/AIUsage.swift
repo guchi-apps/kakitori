@@ -17,7 +17,15 @@ struct AIModel {
     static let all = [polish]
 
     func cost(of tokens: AITokens) -> Double {
-        (Double(tokens.input) * inputPrice + Double(tokens.output) * outputPrice) / 1_000_000
+        inputCost(of: tokens) + outputCost(of: tokens)
+    }
+
+    func inputCost(of tokens: AITokens) -> Double {
+        Double(tokens.input) * inputPrice / 1_000_000
+    }
+
+    func outputCost(of tokens: AITokens) -> Double {
+        Double(tokens.output) * outputPrice / 1_000_000
     }
 }
 
@@ -38,19 +46,31 @@ struct AITokens: Codable, Equatable {
 /// 日ごと・モデルごとの API の使用量。キーボード（整形）と本体アプリ（単語の判定）が書き、本体アプリが読む。文の内容は持たない。
 /// 金額は記録せず、表示するときに単価から計算する
 enum AIUsage {
-    private static let key = "aiUsage"
+    /// 読んで足して全体を書き戻すので、本体アプリとキーボードが同じキーに書くと片方の加算が消える。
+    /// 書き手ごとにキーを分け、読むときに合算する
+    private static let keyboardKey = "aiUsage"
+    private static let appKey = "aiUsageApp"
+    private static let writingKey = Bundle.main.bundleURL.pathExtension == "appex" ? keyboardKey : appKey
+    /// 同じプロセスの中で整形が重なったときの加算を守る
+    private static let lock = NSLock()
     /// 記録を残す日数
     private static let keptDays = 60
 
     /// 日付（yyyy-MM-dd）→ モデル名 → 使用量
     static var records: [String: [String: AITokens]] {
+        stored(keyboardKey).merging(stored(appKey)) { $0.merging($1, uniquingKeysWith: +) }
+    }
+
+    private static func stored(_ key: String) -> [String: [String: AITokens]] {
         guard let data = AppGroup.defaults?.data(forKey: key) else { return [:] }
         return (try? JSONDecoder().decode([String: [String: AITokens]].self, from: data)) ?? [:]
     }
 
     /// 1 回分を足す
     static func record(model: AIModel, input: Int, output: Int, at date: Date = Date()) {
-        var all = records
+        lock.lock()
+        defer { lock.unlock() }
+        var all = stored(writingKey)
         let used = AITokens(count: 1, input: input, output: output)
         let day = InputHistory.dayKey(for: date)
         all[day, default: [:]][model.id] = (all[day]?[model.id] ?? AITokens()) + used
@@ -58,7 +78,7 @@ enum AIUsage {
         let kept = Set(all.keys.sorted().suffix(keptDays))
         all = all.filter { kept.contains($0.key) }
         if let data = try? JSONEncoder().encode(all) {
-            AppGroup.defaults?.set(data, forKey: key)
+            AppGroup.defaults?.set(data, forKey: writingKey)
         }
     }
 }

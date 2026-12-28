@@ -5,6 +5,7 @@
   ANTHROPIC_API_KEY=... python3 eval/run.py --models opus haiku
   OPENAI_API_KEY=...    python3 eval/run.py --models luna terra
   python3 eval/run.py --models luna-codex terra-codex --repeat 1   # ChatGPT のサブスク枠（Codex CLI）
+  python3 eval/run.py --models luna-plan --prompts rules   # ChatGPT のサブスク枠（API。先に eval/siwc.py login）
   python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl   # Claude Code のログイン
 
 アプリ（#7）は Swift に公式 SDK が無く Messages API を直接呼ぶので、ここも同じ形の HTTP で呼ぶ。
@@ -26,6 +27,8 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+
+import siwc
 
 EVAL = pathlib.Path(__file__).resolve().parent
 # 提供元ごとの (キーの環境変数, 接続先の環境変数, 既定の接続先, パス)
@@ -56,8 +59,21 @@ for name in ("luna", "terra"):
     MODELS[f"{name}-codex"] = {"provider": "codex", "price": (0.0, 0.0), "params": {
         "model": MODELS[name]["params"]["model"], "reasoning": {"effort": "low"}}}
 # ログイン済みの Claude Code で呼ぶ。API キーは要らない。応答時間は CLI が報告する API の時間で、起動は含まない。
-MODELS["sonnet-cli"] = {"provider": "claude-cli", "price": (0.0, 0.0), "params": MODELS["sonnet"]["params"]}
+for name in ("sonnet", "haiku"):
+    MODELS[f"{name}-cli"] = {"provider": "claude-cli", "price": (0.0, 0.0), "params": MODELS[name]["params"]}
 CLI = {"codex": "Codex・サブスク枠", "claude-cli": "Claude Code 経由"}
+
+
+def add_plan_model(name, slug):
+    """「Sign in with ChatGPT」のサブスク枠で Responses API を呼ぶ（#239）。応答時間は API と同じように測れる。"""
+    MODELS[name] = {"provider": "chatgpt", "price": (0.0, 0.0),
+                    "params": {"model": slug, "reasoning": {"effort": "none"}}}
+
+
+for name in ("luna", "terra"):
+    add_plan_model(f"{name}-plan", MODELS[name]["params"]["model"])
+# 費用が出ない経路の、表での呼び方
+NO_PRICE = {**CLI, "chatgpt": "ChatGPT のサブスク枠"}
 MAX_TOKENS = 4096
 
 
@@ -67,20 +83,30 @@ def load_cases(path):
 
 
 def user_message(case):
-    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文を声で直す指示（#198）"""
+    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文への声の指示・質問（#198・#232）"""
     if "selection" in case:
+        count = sum(c not in "\r\n" for c in case["selection"])
         return (f"<selection>{case['selection']}</selection>\n"
+                f"<count>{count}</count>\n"
                 f"<instruction>{case['input']}</instruction>")
     return f"<transcript>{case['input']}</transcript>"
 
 
-def request_body(model, system, message):
+def max_tokens(case):
+    """アプリの上限と同じ。選んだ文を直すときは、長さに合わせて増やす（#231）"""
+    return max(MAX_TOKENS, 2048 + len(case.get("selection", "")) * 2)
+
+
+def request_body(model, system, message, max_tokens=MAX_TOKENS):
     params = MODELS[model]["params"]
     messages = [{"role": "user", "content": message}]
+    if MODELS[model]["provider"] == "chatgpt":
+        # この経路は store=false と stream=true が必須で、max_output_tokens は指定できない
+        return {**params, "instructions": system, "input": messages, "store": False, "stream": True}
     if MODELS[model]["provider"] == "openai":
-        return {**params, "max_output_tokens": MAX_TOKENS, "instructions": system,
+        return {**params, "max_output_tokens": max_tokens, "instructions": system,
                 "input": messages, "store": False}
-    return {**params, "max_tokens": MAX_TOKENS, "system": system, "messages": messages}
+    return {**params, "max_tokens": max_tokens, "system": system, "messages": messages}
 
 
 def parse(provider, data):
@@ -164,6 +190,38 @@ def call(body, url, headers):
             time.sleep(2 ** attempt * 2)
 
 
+def read_stream(lines):
+    """Responses API の SSE を読み、(response.completed などの応答, 本文) を返す。"""
+    text = []
+    for line in lines:
+        if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
+            continue
+        event = json.loads(line[5:])
+        if event["type"] == "response.output_text.delta":
+            text.append(event["delta"])
+        elif event["type"] in ("response.completed", "response.incomplete"):
+            return event["response"], "".join(text).strip()
+        elif event["type"] in ("response.failed", "error"):
+            sys.exit(f"応答が失敗しました: {json.dumps(event, ensure_ascii=False)[:500]}")
+    sys.exit("応答が途中で切れました")
+
+
+def call_plan(body):
+    """利用枠を使い切ると 429 になるので、繰り返さずに止める。応答時間は本文がそろうまで。"""
+    base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com").rstrip("/")
+    request = urllib.request.Request(f"{base}/v1/responses", data=json.dumps(body).encode(), headers={
+        "authorization": f"Bearer {siwc.access_token()}", "content-type": "application/json"})
+    start = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data, output = read_stream(response)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"API エラー {error.code}: {error.read().decode(errors='replace')[:500]}")
+    seconds = time.monotonic() - start
+    stop_reason = "end_turn" if data["status"] == "completed" else data["status"]
+    return output, stop_reason, data["usage"], seconds
+
+
 def loose(text):
     """句読点・記号・空白を無視して比べるための形。"""
     return "".join(c for c in unicodedata.normalize("NFKC", text)
@@ -201,8 +259,8 @@ def summarize(rows):
         cost = statistics.mean(r["cost"] for r in group)
         name = MODELS[model]["params"]["model"]
         money = f"| {cost:.6f} | {cost * 1000:.3f} |"
-        if MODELS[model]["provider"] in CLI:
-            name, money = f"{name}（{CLI[MODELS[model]['provider']]}）", "| - | - |"
+        if MODELS[model]["provider"] in NO_PRICE:
+            name, money = f"{name}（{NO_PRICE[MODELS[model]['provider']]}）", "| - | - |"
         lines.append(f"| {name} | {prompt} | {rate('exact')} | {rate('loose')} "
                      f"| {rate('checks')} | {statistics.median(seconds):.2f} 秒 | {percentile(seconds, 0.95):.2f} 秒 "
                      f"{money}")
@@ -236,6 +294,9 @@ def differences(rows, cases):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", default=["opus", "haiku"], choices=list(MODELS))
+    parser.add_argument("--plan-slugs", nargs="+", default=[],
+                        help="サブスク枠で呼ぶモデル名（eval/siwc.py models で出るもの）。指定すると --models の代わりに使う")
+    parser.add_argument("--plan-effort", default="none", help="サブスク枠で呼ぶときの推論の強さ。断られたら low にする")
     parser.add_argument("--prompts", nargs="+", default=["rules", "rules-examples"], choices=PROMPTS)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--jobs", type=int, default=1, help="同時に呼ぶ数。応答時間を比べるときは 1 のままにする")
@@ -243,6 +304,14 @@ def main():
     parser.add_argument("--cases", type=pathlib.Path, default=EVAL / "cases.jsonl")
     parser.add_argument("--out", type=pathlib.Path, default=EVAL / "results")
     args = parser.parse_args()
+    if args.plan_slugs:
+        for slug in args.plan_slugs:
+            add_plan_model(slug, slug)
+        args.models = args.plan_slugs
+    for params in (m["params"] for m in MODELS.values() if m["provider"] == "chatgpt"):
+        params["reasoning"] = {"effort": args.plan_effort}
+    if args.jobs > 1 and any(MODELS[m]["provider"] == "chatgpt" for m in args.models):
+        sys.exit("サブスク枠はトークンの更新が重なるので、--jobs は 1 にしてください")
 
     cases = load_cases(args.cases)
     systems = {p: (EVAL / "prompts" / f"{p}.txt").read_text(encoding="utf-8").strip() for p in args.prompts}
@@ -261,7 +330,7 @@ def main():
         return
 
     endpoints = {m: endpoint(MODELS[m]["provider"]) for m in args.models  # キーの不足はここで止める
-                 if MODELS[m]["provider"] not in CLI}
+                 if MODELS[m]["provider"] not in NO_PRICE}
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     if args.cases.resolve() != EVAL / "cases.jsonl":
         stamp += f"-{args.cases.stem}"  # 同じ分に流した既定のケースの結果を上書きしない
@@ -272,12 +341,15 @@ def main():
     def run(item):
         model, prompt, case, repeat = item
         provider = MODELS[model]["provider"]
-        if provider == "codex":
+        if provider == "chatgpt":
+            output, stop_reason, usage, seconds = call_plan(request_body(model, systems[prompt], user_message(case)))
+        elif provider == "codex":
             output, stop_reason, usage, seconds = call_codex(model, prompt, user_message(case))
         elif provider == "claude-cli":
             output, stop_reason, usage, seconds = call_claude_cli(model, prompt, user_message(case))
         else:
-            data, seconds = call(request_body(model, systems[prompt], user_message(case)), *endpoints[model])
+            data, seconds = call(request_body(model, systems[prompt], user_message(case), max_tokens(case)),
+                                 *endpoints[model])
             output, stop_reason = parse(provider, data)
             usage = data["usage"]
         price_in, price_out = MODELS[model]["price"]
@@ -300,7 +372,7 @@ def main():
     report = "\n".join([f"# 評価結果 {stamp}", "",
                         f"{len(cases)} 件 × {args.repeat} 回、合計 {len(rows)} リクエスト、費用 ${total:.3f}。"
                         f"end_turn 以外の stop_reason: {dict(bad) or 'なし'}。"
-                        f"出力トークン（思考込み）の最大: {max(r['output_tokens'] for r in rows)} / {MAX_TOKENS}", "",
+                        f"出力トークン（思考込み）の最大: {max(r['output_tokens'] for r in rows)} / {max(map(max_tokens, cases))}", "",
                         summarize(rows), "", "## 期待と合わなかった出力", "", differences(rows, cases)])
     (args.out / f"{stamp}.md").write_text(report, encoding="utf-8")
     print(summarize(rows))

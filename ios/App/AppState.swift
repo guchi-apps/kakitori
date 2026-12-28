@@ -14,6 +14,8 @@ struct DayPoint: Identifiable {
 struct AIDayPoint: Identifiable {
     let date: Date
     let tokens: Int
+    /// 利用料の目安（ドル）
+    let cost: Double
     var id: Date { date }
 }
 
@@ -52,9 +54,21 @@ final class AppState {
         didSet { UserDefaults.standard.set(historyNoticeSeen, forKey: "historyNoticeSeen") }
     }
 
-    /// 自動で登録した語を整形で送る案内を見たか。上の案内を閉じ済みの人にも一度だけ知らせる
-    var autoWordsNoticeSeen = UserDefaults.standard.bool(forKey: "autoWordsNoticeSeen") {
-        didSet { UserDefaults.standard.set(autoWordsNoticeSeen, forKey: "autoWordsNoticeSeen") }
+    /// 単語を外部へ送る案内を確認したか。上の案内を閉じ済みの人にも一度だけ知らせる。
+    /// 確認するまで固有名詞の判定は送らない。前の版の案内（`autoWordsNoticeSeen`）は判定に触れていないので引き継がない
+    var wordSendNoticeSeen = UserDefaults.standard.bool(forKey: "wordSendNoticeSeen") {
+        didSet {
+            UserDefaults.standard.set(wordSendNoticeSeen, forKey: "wordSendNoticeSeen")
+            if wordSendNoticeSeen { refreshDictionary() }
+        }
+    }
+
+    /// 判定を待っている語があるか
+    private(set) var hasUnjudgedWords = false
+
+    /// 単語を送る案内をホームに出すか
+    var needsWordSendNotice: Bool {
+        !wordSendNoticeSeen && (!autoWords.isEmpty || (polishEnabled && hasAPIKey && hasUnjudgedWords))
     }
 
     private(set) var hasAPIKey = false
@@ -68,6 +82,8 @@ final class AppState {
     private(set) var aiUsage: [String: [String: AITokens]] = [:]
     /// 単語帳に自分で登録・編集した語
     private(set) var words: [DictionaryWord] = []
+    /// キーボードだけで使う登録
+    private(set) var keyboardEntries: [KeyboardEntry] = []
     /// 履歴から自動で登録した語
     private(set) var autoWords: [String] = []
     private(set) var dismissedWords: [String] = []
@@ -101,7 +117,7 @@ final class AppState {
     // MARK: - 履歴
 
     func delete(_ entry: HistoryEntry) {
-        InputHistory.delete(entry)
+        InputHistory.delete(entry.id)
         entries.removeAll { $0.id == entry.id }
         refreshDictionary()
     }
@@ -118,24 +134,26 @@ final class AppState {
 
     func refreshDictionary() {
         words = WordDictionary.words
+        keyboardEntries = WordDictionary.keyboardEntries
         dismissedWords = WordDictionary.dismissed
-        let texts = entries.map(\.text)
+        let texts = InputHistory.enteredTexts(in: entries)
         WordDictionary.refreshAutoWords(from: texts)
         autoWords = WordDictionary.autoWords
         let typed = TypedWords.counts
         hasTypedWords = !typed.isEmpty
         candidates = WordDictionary.candidates(from: texts, typed: typed, words: words,
                                                autoWords: autoWords, dismissed: dismissedWords)
+        hasUnjudgedWords = !WordDictionary.unjudgedWords(in: texts).isEmpty
         judgeWords()
     }
 
     private var isJudgingWords = false
 
     /// 履歴に何度も出る語のうち未判定のものを、固有名詞かどうか API で判定して単語帳を作り直す。
-    /// 整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
+    /// 案内を確認する前と整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
     private func judgeWords() {
-        guard !isJudgingWords, polishEnabled, let apiKey = APIKeyStore.read() else { return }
-        let unjudged = WordDictionary.unjudgedWords(in: entries.map(\.text))
+        guard !isJudgingWords, wordSendNoticeSeen, polishEnabled, let apiKey = APIKeyStore.read() else { return }
+        let unjudged = WordDictionary.unjudgedWords(in: InputHistory.enteredTexts(in: entries))
         guard !unjudged.isEmpty else { return }
         isJudgingWords = true
         Task {
@@ -144,7 +162,7 @@ final class AppState {
             refreshAIUsage()
             guard let proper else { return }
             // 待つ間に履歴を消していたら、その語の判定は残らない
-            WordDictionary.recordVerdicts(unjudged, proper: proper, history: entries.map(\.text))
+            WordDictionary.recordVerdicts(unjudged, proper: proper, history: InputHistory.enteredTexts(in: entries))
             refreshDictionary()
         }
     }
@@ -169,6 +187,25 @@ final class AppState {
     func deleteWord(_ word: DictionaryWord) {
         WordDictionary.words = WordDictionary.words.filter { $0.id != word.id }
         dismissWord(word.word)
+    }
+
+    /// 同じ ID があれば置き換え、無ければ足す
+    func saveKeyboardEntry(_ entry: KeyboardEntry) {
+        var all = WordDictionary.keyboardEntries
+        if let index = all.firstIndex(where: { $0.id == entry.id }) {
+            all[index] = entry
+        } else if all.count < WordDictionary.keyboardEntryLimit {
+            all.append(entry)
+        } else {
+            return
+        }
+        WordDictionary.keyboardEntries = all
+        refreshDictionary()
+    }
+
+    func deleteKeyboardEntry(_ entry: KeyboardEntry) {
+        WordDictionary.keyboardEntries = WordDictionary.keyboardEntries.filter { $0.id != entry.id }
+        refreshDictionary()
     }
 
     /// 自動で登録した語を消す。候補を「出さない」にするのも同じ
@@ -217,7 +254,7 @@ final class AppState {
 
     /// 今日入力した文（古い順）
     var todayEntries: [HistoryEntry] {
-        entries.filter { Calendar.current.isDateInToday($0.date) }.reversed()
+        entries.filter { $0.isHeld != true && Calendar.current.isDateInToday($0.date) }.reversed()
     }
 
     // MARK: - AI の使用量
@@ -232,14 +269,30 @@ final class AppState {
 
     /// 今月の利用料の目安（ドル）
     var aiCostThisMonth: Double {
-        AIModel.all.reduce(0) { $0 + $1.cost(of: aiThisMonth[$1.id] ?? AITokens()) }
+        aiCost(aiThisMonth) { $0.cost(of: $1) }
+    }
+
+    /// 今月の利用料のうち入力の分
+    var aiInputCostThisMonth: Double {
+        aiCost(aiThisMonth) { $0.inputCost(of: $1) }
+    }
+
+    /// 今月の利用料のうち出力の分
+    var aiOutputCostThisMonth: Double {
+        aiCost(aiThisMonth) { $0.outputCost(of: $1) }
+    }
+
+    /// モデルごとの単価を掛けて足す
+    private func aiCost(_ used: [String: AITokens], _ cost: (AIModel, AITokens) -> Double) -> Double {
+        AIModel.all.reduce(0) { $0 + cost($1, used[$1.id] ?? AITokens()) }
     }
 
     /// 今日を最後にした 7 日分（古い順）
     var aiLastSevenDays: [AIDayPoint] {
         lastSevenDates.map { date in
             let models = aiUsage[InputHistory.dayKey(for: date)] ?? [:]
-            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total })
+            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total },
+                              cost: aiCost(models) { $0.cost(of: $1) })
         }
     }
 

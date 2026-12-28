@@ -9,3 +9,9 @@ xcuserdata/
 # issue-deck の無人実行・ローカルセッションが置く共有ファイル
 /.shared-context/
 /.shared-prompts/
+
+# eval/ の Python
+__pycache__/
+
+# eval/kana の Swift パッケージ
+.build/

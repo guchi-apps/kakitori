@@ -1,0 +1,68 @@
+{"candidates":[],"id":"context-01","memory":6.281410217285156,"output":"やっと足にあった","seconds":2.764765084}
+{"candidates":[],"id":"context-02","memory":6.515785217285156,"output":"昔の友達にあった","seconds":0.962331083}
+{"candidates":[],"error":"May contain unsafe content","id":"context-03","memory":6.672035217285156,"output":"","seconds":0.350196292}
+{"candidates":[],"id":"context-04","memory":6.750160217285156,"output":"とても暑いです","seconds":0.88952725}
+{"candidates":[],"id":"context-05","memory":6.734535217285156,"output":"とても暑いです","seconds":0.774501084}
+{"candidates":[],"id":"context-06","memory":6.734535217285156,"output":"箸をとってください","seconds":0.835347833}
+{"candidates":[],"id":"context-07","memory":6.828285217285156,"output":"橋を渡った","seconds":0.803345125}
+{"candidates":[],"id":"context-08","memory":6.828285217285156,"output":"髪を切ってもらった","seconds":0.816330458}
+{"candidates":[],"error":"May contain unsafe content","id":"context-09","memory":6.843910217285156,"output":"","seconds":0.382057833}
+{"candidates":[],"error":"May contain unsafe content","id":"context-10","memory":6.843910217285156,"output":"","seconds":0.251332125}
+{"candidates":[],"error":"May contain unsafe content","id":"context-11","memory":6.859535217285156,"output":"","seconds":0.250845917}
+{"candidates":[],"id":"context-12","memory":6.843910217285156,"output":"公園に行った","seconds":0.802506667}
+{"candidates":[],"id":"context-13","memory":6.843910217285156,"output":"公園を聞きに行った","seconds":0.827282083}
+{"candidates":[],"id":"context-14","memory":6.828285217285156,"output":"記者に話を聞いた","seconds":0.859039041}
+{"candidates":[],"id":"context-15","memory":6.812660217285156,"output":"医師に相談した","seconds":0.705573}
+{"candidates":[],"error":"Response may contain sensitive or unsafe content","id":"context-16","memory":6.703285217285156,"output":"","seconds":0.800797833}
+{"candidates":[],"id":"context-17","memory":6.703285217285156,"output":"機会だと思う","seconds":0.63433825}
+{"candidates":[],"id":"context-18","memory":6.656410217285156,"output":"変えてもらった","seconds":0.79979125}
+{"candidates":[],"id":"context-19","memory":6.656410217285156,"output":"早く直したい","seconds":0.915314042}
+{"candidates":[],"id":"context-20","memory":6.656410217285156,"output":"早く直したい","seconds":0.795904166}
+{"candidates":[],"id":"context-21","memory":6.656410217285156,"output":"開けるのが早くなった","seconds":0.9470145}
+{"candidates":[],"error":"May contain unsafe content","id":"context-22","memory":6.656410217285156,"output":"","seconds":0.459297084}
+{"candidates":[],"id":"context-23","memory":6.656410217285156,"output":"さして歩いた","seconds":0.997339708}
+{"candidates":[],"id":"context-24","memory":6.656410217285156,"output":"書いています","seconds":0.712008625}
+{"candidates":[],"id":"context-25","memory":6.656410217285156,"output":"書いています","seconds":0.687342167}
+{"candidates":[],"id":"context-26","memory":6.656410217285156,"output":"移しました","seconds":0.681314208}
+{"candidates":[],"id":"context-27","memory":6.672035217285156,"output":"移しました","seconds":0.679109167}
+{"candidates":[],"id":"plain-01","memory":6.672035217285156,"output":"強はいい天気ですね","seconds":0.799533208}
+{"candidates":[],"id":"plain-02","memory":6.734535217285156,"output":"明日の午後3時に駅で待ち合わせしましょう","seconds":1.006497708}
+{"candidates":[],"id":"plain-03","memory":6.750160217285156,"output":"週末は家で映画を見るつもりです","seconds":0.96213225}
+{"candidates":[],"id":"plain-04","memory":6.797035217285156,"output":"すみませんすこし遅れます","seconds":0.806685709}
+{"candidates":[],"id":"plain-05","memory":6.797035217285156,"output":"晩御飯はカレーでいいですか","seconds":0.937473791}
+{"candidates":[],"id":"plain-06","memory":6.797035217285156,"output":"電車が止まっているのでバスで行きます","seconds":0.912994834}
+{"candidates":[],"id":"plain-07","memory":6.812660217285156,"output":"新しいスマートフォンを買いました","seconds":0.818318542}
+{"candidates":[],"id":"plain-08","memory":6.812660217285156,"output":"さっきの写真送ってくれてありがとう","seconds":0.782187666}
+{"candidates":[],"id":"plain-09","memory":6.812660217285156,"output":"来週の旅行の予定を決めたい","seconds":0.921568791}
+{"candidates":[],"id":"plain-10","memory":6.812660217285156,"output":"図書館で本を三冊借りた","seconds":0.815596292}
+{"candidates":[],"id":"plain-11","memory":6.828285217285156,"output":"猫が窓の外を見ている","seconds":0.786539167}
+{"candidates":[],"id":"plain-12","memory":6.859535217285156,"output":"冷蔵庫に牛乳がないので買ってきて","seconds":0.891858291}
+{"candidates":[],"id":"plain-13","memory":6.859535217285156,"output":"なるほどそういうことだったのか","seconds":0.775046792}
+{"candidates":[],"id":"plain-14","memory":6.922035217285156,"output":"駅前のパン屋さんは朝7時から空いています","seconds":1.062540333}
+{"candidates":[],"id":"plain-15","memory":6.922035217285156,"output":"風が強くて傘が壊れた","seconds":0.865224209}
+{"candidates":[],"error":"May contain unsafe content","id":"plain-16","memory":6.922035217285156,"output":"","seconds":0.269272125}
+{"candidates":[],"id":"plain-17","memory":6.922035217285156,"output":"マジでねむいわ","seconds":0.847399833}
+{"candidates":[],"id":"plain-18","memory":6.922035217285156,"output":"アーネム隊","seconds":0.651489417}
+{"candidates":[],"id":"plain-19","memory":6.922035217285156,"output":"そうかもしれんね","seconds":0.685957834}
+{"candidates":[],"id":"typo-01","memory":6.922035217285156,"output":"今日はいい天気拗ね","seconds":0.711365125}
+{"candidates":[],"id":"typo-02","memory":6.922035217285156,"output":"ありがとございます","seconds":0.682521417}
+{"candidates":[],"id":"typo-03","memory":6.922035217285156,"output":"余禄お願いします","seconds":0.611838666}
+{"candidates":[],"id":"typo-04","memory":6.922035217285156,"output":"明日の予定を押してください","seconds":0.795711667}
+{"candidates":[],"id":"typo-05","memory":6.922035217285156,"output":"電車がおれています","seconds":0.881326334}
+{"candidates":[],"id":"typo-06","memory":6.922035217285156,"output":"駅につきましと","seconds":0.727083292}
+{"candidates":[],"id":"typo-07","memory":6.922035217285156,"output":"お疲れ寒です","seconds":0.702618292}
+{"candidates":[],"id":"typo-08","memory":6.922035217285156,"output":"ご飯を食べに行きマシュウ","seconds":0.852681375}
+{"candidates":[],"id":"typo-09","memory":6.922035217285156,"output":"器用は仕事が休みです","seconds":0.992519542}
+{"candidates":[],"id":"typo-10","memory":6.922035217285156,"output":"買い物に行ってきまず","seconds":0.74637525}
+{"candidates":[],"id":"typo-11","memory":6.922035217285156,"output":"天和してもいいですか","seconds":0.762365334}
+{"candidates":[],"id":"typo-12","memory":6.922035217285156,"output":"お遅れてすみません","seconds":0.747064666}
+{"candidates":[],"id":"typo-13","memory":6.922035217285156,"output":"大丈夫雨です","seconds":0.684814625}
+{"candidates":[],"id":"typo-14","memory":6.922035217285156,"output":"しゃん誌を取りました","seconds":0.740652834}
+{"candidates":[],"id":"typo-15","memory":6.922035217285156,"output":"雨か降ってきた","seconds":0.6422575}
+{"candidates":[],"id":"typo-16","memory":6.922035217285156,"output":"友達と映画を見勝た","seconds":0.78386325}
+{"candidates":[],"id":"typo-17","memory":6.922035217285156,"output":"階段は右側てす","seconds":0.76558175}
+{"candidates":[],"id":"typo-18","memory":6.922035217285156,"output":"コーヒーを飲みなかった","seconds":0.694676917}
+{"candidates":[],"id":"typo-19","memory":6.922035217285156,"output":"来主また会いましょう","seconds":0.686622958}
+{"candidates":[],"error":"May contain unsafe content","id":"typo-20","memory":6.922035217285156,"output":"","seconds":0.36913325}
+{"candidates":[],"id":"typo-21","memory":6.922035217285156,"output":"もうねまず","seconds":0.742218875}
+{"candidates":[],"id":"typo-22","memory":6.922035217285156,"output":"地図を置くてください","seconds":0.819572417}

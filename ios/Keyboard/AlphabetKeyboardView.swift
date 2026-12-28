@@ -14,7 +14,7 @@ final class AlphabetKeyboardView: UIView {
     var onAction: ((KeyAction) -> Void)?
     let globeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
 
-    /// 上の空きに出す「選んだ文を声で直す」
+    /// 上の空きに出す「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
 
     private static let popupColor = UIColor {
@@ -196,13 +196,18 @@ final class AlphabetKeyboardView: UIView {
     }
 
     private func applyShift() {
-        for button in characterButtons {
-            guard let letter = button.accessibilityIdentifier else { continue }
-            button.setTitle(shift == .off ? letter : letter.uppercased(), for: .normal)
+        // システムのボタンは文字の差し替えをフェードするので、止めてすぐ切り替える（#233）
+        UIView.performWithoutAnimation {
+            for button in characterButtons {
+                guard let letter = button.accessibilityIdentifier else { continue }
+                button.setTitle(shift == .off ? letter : letter.uppercased(), for: .normal)
+            }
+            let symbol = shift == .locked ? "capslock.fill" : shift == .once ? "shift.fill" : "shift"
+            shiftButton.setImage(UIImage(systemName: symbol), for: .normal)
+            shiftButton.backgroundColor = shift == .off ? KeyboardView.functionKeyColor : KeyboardView.keyColor
+            // 配置もこの中で済ませないと、後の配置で動きが付く。組み立て中はまだ大きさが無いので配置しない
+            if window != nil { (characterButtons + [shiftButton]).forEach { $0.layoutIfNeeded() } }
         }
-        let symbol = shift == .locked ? "capslock.fill" : shift == .once ? "shift.fill" : "shift"
-        shiftButton.setImage(UIImage(systemName: symbol), for: .normal)
-        shiftButton.backgroundColor = shift == .off ? KeyboardView.functionKeyColor : KeyboardView.keyColor
     }
 
     private func applyPage() {
