@@ -25,7 +25,7 @@ enum KeyAction {
     /// 小書き・濁点・半濁点の切り替え
     case modify
     case switchFace(KeyboardFace)
-    /// 「選んだ文を声で直す」
+    /// 「選んだ文に声で指示」
     case editSelection
 }
 
@@ -38,15 +38,18 @@ final class KeyboardView: UIView {
 
     enum MicStyle {
         case idle, busy, recording
-        /// 「声で直す」の隣に並べる
+        /// 「声で指示」の隣に並べる
         case secondary
     }
 
     static let height: CGFloat = 260
 
     let micButton = UIButton(configuration: .filled())
-    /// 「声で直す」。文を選んでいるときと、直し方を聞き取っている間だけ出す（#198）
+    /// 「声で指示」。文を選んでいるときと、指示を聞き取っている間だけ出す（#198）
     let editButton = UIButton(configuration: .filled())
+    /// 指示の結果を出している間の2つのボタン（#232）。左は「やめる」「閉じる」、右は「置き換える」「もう一度指示」
+    let dismissButton = UIButton(configuration: .filled())
+    let confirmButton = UIButton(configuration: .filled())
     let copyButton = UIButton(configuration: .gray())
     let modeButton = UIButton(configuration: .plain())
     let undoButton = UIButton(configuration: .gray())
@@ -65,11 +68,21 @@ final class KeyboardView: UIView {
     private let bandLabel = UILabel()
     /// 帯の左の線。選んだ文を扱っている間だけ出す
     private let editMark = UIView()
-    /// 直し方を聞き取っている間、モードの代わりに出す話し方の例
+    /// 指示の間、モードの代わりに出す話し方の例と、話した指示
     private let exampleLabel = UILabel()
     private lazy var micWidth = micButton.widthAnchor.constraint(equalToConstant: 180)
-    /// `showSelection` で出している文
-    private var shownSelection: String?
+    /// 頭から見せている文（選んだ文・指示の結果）
+    private var shownFromStart: String?
+    private lazy var micRow = UIStackView(arrangedSubviews: [micButton, editButton])
+    private lazy var resultRow = UIStackView(arrangedSubviews: [dismissButton, confirmButton])
+    private lazy var bandHeight = band.heightAnchor.constraint(equalToConstant: Self.bandHeight)
+    private lazy var bandTextHeight = bandText.heightAnchor.constraint(equalToConstant: Self.bandTextHeight)
+    private let band = UIView()
+    private static let bandHeight: CGFloat = 104
+    /// 帯の上の段は 3 行分
+    private static let bandTextHeight = ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)
+    /// 指示の結果を出すときに、帯を下へ広げる分
+    private static let resultExtra: CGFloat = 42
     /// 録音中にボタンの中へ出す、停止の印と音の波
     private let stopMark = UIImageView(image: UIImage(systemName: "stop.fill"))
     private let waveform = WaveformView()
@@ -98,8 +111,8 @@ final class KeyboardView: UIView {
 
     func showBand(_ text: String, style: BandStyle) {
         // 案内に替わったら、次の文はまた末尾から見せる。選んだ文を頭から出していた後も同じ
-        if shownSelection != nil { bandText.followsEnd = true }
-        shownSelection = nil
+        if shownFromStart != nil { bandText.followsEnd = true }
+        shownFromStart = nil
         if style == .hint || style == .cue { bandText.followsEnd = true }
         defer { bandText.textChanged() }
         bandLabel.text = text
@@ -121,7 +134,7 @@ final class KeyboardView: UIView {
 
     /// 録音中の文を、整えた文と、まだ整えていない続き（灰色）に分けて出す
     func showTranscript(polished: String, rest: String) {
-        shownSelection = nil
+        shownFromStart = nil
         let font = UIFont.systemFont(ofSize: 15)
         let text = NSMutableAttributedString(
             string: polished, attributes: [.font: font, .foregroundColor: UIColor.label])
@@ -133,14 +146,27 @@ final class KeyboardView: UIView {
 
     /// 選んだ文を頭から出す
     func showSelection(_ selection: String) {
-        // 読み返すために動かした位置を、描き直しで戻さない
-        guard shownSelection != selection else { return }
-        shownSelection = selection
         let text = Self.editCaption("選択中 \(selection.count)文字\n")
         text.append(NSAttributedString(string: selection, attributes: [
             .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
             .backgroundColor: Self.editColor.withAlphaComponent(0.14),
         ]))
+        showFromStart(text)
+    }
+
+    /// 指示の結果（答え・直した文）を頭から出す
+    func showResult(_ result: String, caption: String) {
+        let text = Self.editCaption("\(caption)\n")
+        text.append(NSAttributedString(string: result, attributes: [
+            .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
+        ]))
+        showFromStart(text)
+    }
+
+    private func showFromStart(_ text: NSAttributedString) {
+        // 読み返すために動かした位置を、描き直しで戻さない
+        guard shownFromStart != text.string else { return }
+        shownFromStart = text.string
         bandLabel.attributedText = text
         bandText.showStart()
         bandText.textChanged()
@@ -148,10 +174,10 @@ final class KeyboardView: UIView {
 
     /// 上の行に直す文の頭、その下に話した指示を出す
     func showInstruction(_ instruction: String, for selection: String, style: BandStyle) {
-        shownSelection = nil
+        shownFromStart = nil
         // 1 行に収まる長さにする
         let head = selection.prefix(20).split(whereSeparator: \.isNewline).joined(separator: " ")
-        let text = Self.editCaption("直す文：\(head)\(selection.count > 20 ? "…" : "")\n")
+        let text = Self.editCaption("選んだ文：\(head)\(selection.count > 20 ? "…" : "")\n")
         text.append(NSAttributedString(string: instruction, attributes: [
             .font: UIFont.systemFont(ofSize: style == .hint ? 13 : 15),
             .foregroundColor: style == .transcript ? UIColor.label : UIColor.secondaryLabel,
@@ -167,10 +193,28 @@ final class KeyboardView: UIView {
         ])
     }
 
-    /// 帯を、選んだ文を扱っている見た目にする。`showsExample` は直し方を聞き取っている間
-    func setEditing(_ editing: Bool, showsExample: Bool) {
+    /// 帯を、選んだ文を扱っている見た目にする。`note` は下の段の左に出す文
+    func setEditing(_ editing: Bool, note: String?) {
         editMark.isHidden = !editing
-        exampleLabel.isHidden = !showsExample
+        exampleLabel.isHidden = note == nil
+        exampleLabel.text = note
+    }
+
+    /// 帯を広げて、指示の結果のボタンを出す。`confirm` が nil なら左のボタンだけ
+    func showResultButtons(dismiss: String, confirm: String?, symbol: String) {
+        setShowsResult(true)
+        recordingContent.isHidden = true
+        configure(dismissButton, title: dismiss, symbol: nil, style: .secondary, fontSize: 17)
+        confirmButton.isHidden = confirm == nil
+        guard let confirm else { return }
+        configure(confirmButton, title: confirm, symbol: symbol, style: .idle, fontSize: 17)
+    }
+
+    private func setShowsResult(_ shows: Bool) {
+        micRow.isHidden = shows
+        resultRow.isHidden = !shows
+        bandHeight.constant = Self.bandHeight + (shows ? Self.resultExtra : 0)
+        bandTextHeight.constant = Self.bandTextHeight + (shows ? Self.resultExtra : 0)
     }
 
     /// 帯の左下に、いまの整形のモードを出す。nil なら隠す
@@ -192,8 +236,9 @@ final class KeyboardView: UIView {
         })
     }
 
-    /// 話すボタン（`edits` なら「声で直す」）だけを出す
+    /// 話すボタン（`edits` なら「声で指示」）だけを出す
     func showMic(_ title: String, symbol: String?, style: MicStyle, edits: Bool = false) {
+        setShowsResult(false)
         micButton.isHidden = edits
         editButton.isHidden = !edits
         micWidth.constant = 180
@@ -241,7 +286,7 @@ final class KeyboardView: UIView {
             configuration.baseBackgroundColor = .systemGray
             configuration.baseForegroundColor = .white
         }
-        if button === editButton, style != .busy {
+        if button === editButton && style != .busy || button === confirmButton {
             configuration.baseBackgroundColor = Self.editColor
             configuration.baseForegroundColor = Self.onEditColor
         }
@@ -258,9 +303,8 @@ final class KeyboardView: UIView {
 
     private func build() {
         deleteButton.givesFeedback = false
-        // 帯の上の段: 3 行分。長い文は末尾（いま話しているところ）を見せ、上へスクロールして読み返せる
-        bandText.heightAnchor.constraint(
-            equalToConstant: ceil(UIFont.systemFont(ofSize: 15).lineHeight * 3)).isActive = true
+        // 帯の上の段: 長い文は末尾（いま話しているところ）を見せ、上へスクロールして読み返せる
+        bandTextHeight.isActive = true
 
         // 下の段: 左に整形のモード、右にコピー・認識結果に戻す・取り消し
         var mode = UIButton.Configuration.plain()
@@ -289,7 +333,6 @@ final class KeyboardView: UIView {
         Self.setBandButton(undoButton, title: "取消", symbol: "arrow.uturn.backward", label: "取り消し")
         copyButton.isHidden = true
         restoreButton.isHidden = true
-        exampleLabel.text = "例：短くして／箇条書きに／金曜に変えて"
         exampleLabel.font = .systemFont(ofSize: 12)
         exampleLabel.textColor = .secondaryLabel
         exampleLabel.adjustsFontSizeToFitWidth = true
@@ -305,7 +348,6 @@ final class KeyboardView: UIView {
         bandContent.axis = .vertical
         bandContent.isLayoutMarginsRelativeArrangement = true
         bandContent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 8)
-        let band = UIView()
         band.backgroundColor = Self.bandColor
         band.layer.cornerRadius = 10
         band.clipsToBounds = true
@@ -323,9 +365,10 @@ final class KeyboardView: UIView {
 
         let micArea = UIView()
         editButton.isHidden = true
-        let micRow = UIStackView(arrangedSubviews: [micButton, editButton])
         micRow.spacing = 10
-        for view in [micRow, recordingContent] {
+        resultRow.spacing = 10
+        resultRow.isHidden = true
+        for view in [micRow, resultRow, recordingContent] {
             view.translatesAutoresizingMaskIntoConstraints = false
             micArea.addSubview(view)
         }
@@ -340,6 +383,11 @@ final class KeyboardView: UIView {
             micRow.heightAnchor.constraint(equalToConstant: 52),
             micWidth,
             editButton.widthAnchor.constraint(equalToConstant: 180),
+            resultRow.centerXAnchor.constraint(equalTo: micArea.centerXAnchor),
+            resultRow.centerYAnchor.constraint(equalTo: micArea.centerYAnchor),
+            resultRow.heightAnchor.constraint(equalToConstant: 52),
+            dismissButton.widthAnchor.constraint(equalToConstant: 150),
+            confirmButton.widthAnchor.constraint(equalToConstant: 180),
             // 録音中に出ているのは、どちらか 1 つだけ
             recordingContent.centerXAnchor.constraint(equalTo: micRow.centerXAnchor),
             recordingContent.centerYAnchor.constraint(equalTo: micRow.centerYAnchor),
@@ -366,7 +414,7 @@ final class KeyboardView: UIView {
         let stack = UIStackView(arrangedSubviews: [band, micArea, keyRow])
         stack.axis = .vertical
         NSLayoutConstraint.activate([
-            band.heightAnchor.constraint(equalToConstant: 104),
+            bandHeight,
             keyRow.heightAnchor.constraint(equalToConstant: 44),
         ])
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -415,7 +463,7 @@ final class KeyboardView: UIView {
     /// 声以外の面で文を選んだときに、キーの上に出すボタン
     static func makeEditStrip() -> UIButton {
         var configuration = UIButton.Configuration.filled()
-        configuration.title = "選んだ文を声で直す"
+        configuration.title = "選んだ文に声で指示"
         configuration.image = UIImage(systemName: "pencil")
         configuration.imagePadding = 6
         configuration.baseBackgroundColor = editColor

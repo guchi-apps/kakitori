@@ -67,9 +67,11 @@ def load_cases(path):
 
 
 def user_message(case):
-    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文を声で直す指示（#198）"""
+    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文への声の指示・質問（#198・#232）"""
     if "selection" in case:
+        count = sum(c not in "\r\n" for c in case["selection"])
         return (f"<selection>{case['selection']}</selection>\n"
+                f"<count>{count}</count>\n"
                 f"<instruction>{case['input']}</instruction>")
     return f"<transcript>{case['input']}</transcript>"
 
