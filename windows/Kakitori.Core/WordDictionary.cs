@@ -17,7 +17,16 @@ public sealed class WordDictionary(string path, Protector protector)
     /// <summary>短い表記は無関係な語の一部まで置き換えるので、この長さ未満の聞き取られ方は使わない</summary>
     public const int MinimumAliasLength = 2;
 
-    public List<DictionaryWord> Load() => ProtectedFile.Read<List<DictionaryWord>>(path, protector) ?? [];
+    /// <summary>
+    /// ファイルが無ければ空。あるのに読めないときは IOException にする。
+    /// 空として扱うと、次の保存で登録済みの単語が消える。
+    /// </summary>
+    public List<DictionaryWord> Load()
+    {
+        if (!File.Exists(path)) return [];
+        return ProtectedFile.Read<List<DictionaryWord>>(path, protector)
+               ?? throw new IOException($"ファイルが壊れているか、このユーザーでは復号できません。開き直しても同じなら、{path} の名前を変えると作り直せます");
+    }
 
     public void Save(IReadOnlyList<DictionaryWord> words) => ProtectedFile.Write(path, words, protector);
 
