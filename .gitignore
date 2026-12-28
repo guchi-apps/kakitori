@@ -12,3 +12,6 @@ xcuserdata/
 
 # eval/ の Python
 __pycache__/
+
+# eval/kana の Swift パッケージ
+.build/
