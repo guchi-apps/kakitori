@@ -119,6 +119,25 @@
   - 回数が 1 回だけなので、揺れは分からない
 - `gpt-6-luna` を採るか決めるには、OpenAI の API キーで `python3 eval/run.py --models luna`（348 リクエストの半分。費用は数セント）
 
+## ChatGPT のサブスク枠を API で試す（#239）
+
+OpenAI の「[Sign in with ChatGPT](https://developers.openai.com/siwc)」は、Plus・Pro の利用者が自分のプランの枠を、オープンソースでローカル動作のアプリから使える仕組み。上の Codex CLI 経由では測れなかった応答時間を、同じ Responses API を直接呼んで測れる。アプリに入れるかは、この結果を見て決める。
+
+```bash
+python3 eval/siwc.py login    # 表示した URL を開いて許可し、移った先の URL を貼る
+python3 eval/siwc.py models   # 選べるモデル
+python3 eval/run.py --models luna-plan --prompts rules
+```
+
+- ほかのモデルは `--plan-slugs <models で出た名前>`。推論の強さは `none` で送る。断られたら `--plan-effort low`
+- 利用枠を使うので、`--repeat 1` から始めるとよい。費用は表に出ない
+- トークンは `~/.config/kakitori-eval/chatgpt.json`（本人だけが読める）に置く。やめるときはこのファイルを消し、ChatGPT の設定でアプリの接続を外す
+- 2026-12-28 の時点で公式の資料から分かること・分からないこと:
+  - 戻り先は `http://127.0.0.1` のみ。iOS のアプリから使う方法は書かれていない
+  - 対象は「オープンソースでローカル動作のアプリ」と選ばれた事業者。定義は書かれておらず、このリポジトリはライセンスを置いていない
+  - 使える国の一覧は無い
+  - 要求は `store: false`・`stream: true` が必須で、`max_output_tokens`・`temperature` は指定できない
+
 ## #7 へ引き継ぐこと
 
 リクエストの形:
