@@ -23,8 +23,8 @@ public class CoreTests
     private static string Reply(string text, string stopReason = "end_turn") =>
         JsonSerializer.Serialize(new { content = new[] { new { type = "text", text } }, stop_reason = stopReason });
 
-    private static Task<PolishResult> Polish(Stub stub, string? key = "test-key") =>
-        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, key);
+    private static Task<PolishResult> Polish(Stub stub, string? key = "test-key", DictionaryWord[]? words = null) =>
+        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, words ?? [], key);
 
     [Fact]
     public async Task 本文をタグで包んで送り_整えた文を返す()
@@ -36,6 +36,18 @@ public class CoreTests
         Assert.Equal("<transcript>えーと明日行きます</transcript>",
                      sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
         Assert.Equal(PolishMode.Talk.Prompt(), sent.RootElement.GetProperty("system").GetString());
+    }
+
+    [Fact]
+    public async Task 登録した単語を指示の末尾に足す()
+    {
+        var stub = new Stub(HttpStatusCode.OK, Reply("明日行きます。"));
+        await Polish(stub, words: [new("カキトリ", ["書き鳥", "柿取り"]), new("サンプル", [])]);
+
+        using var sent = JsonDocument.Parse(stub.Sent!);
+        var system = sent.RootElement.GetProperty("system").GetString()!;
+        Assert.StartsWith(PolishMode.Talk.Prompt() + "\n\nユーザーの単語帳", system);
+        Assert.EndsWith("\n- カキトリ（誤認識の例: 書き鳥、柿取り）\n- サンプル", system);
     }
 
     [Fact]

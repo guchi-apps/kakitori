@@ -51,7 +51,7 @@ internal sealed class SettingsForm : Form
             buttons,
             new Label
             {
-                Text = "キーを保存すると、認識した文字（音声は送りません）を Anthropic へ送って整えます。\n"
+                Text = "キーを保存すると、認識した文字と単語帳の単語（音声は送りません）を Anthropic へ送って整えます。\n"
                        + "API の利用料がかかります。",
                 AutoSize = true,
             },
