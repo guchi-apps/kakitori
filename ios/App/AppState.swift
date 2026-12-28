@@ -33,8 +33,13 @@ final class AppState {
         didSet { LiveConversionSetting.isEnabled = liveConversionEnabled }
     }
     var neuralKanaModel = NeuralKanaModel.current {
-        didSet { NeuralKanaModel.current = neuralKanaModel }
+        didSet {
+            NeuralKanaModel.current = neuralKanaModel
+            stoppedNeuralKanaModel = NeuralKanaModel.crashed
+        }
     }
+    /// 読み込みの途中で止まり、キーボードが使うのをやめた重み。選び直すと消える
+    private(set) var stoppedNeuralKanaModel = NeuralKanaModel.crashed
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
@@ -122,6 +127,7 @@ final class AppState {
         micGranted = Permissions.micGranted
         speechGranted = Permissions.speechGranted
         keyboardSeen = KeyboardUsage.lastSeen != nil
+        stoppedNeuralKanaModel = NeuralKanaModel.crashed
     }
 
     func requestPermissions() {

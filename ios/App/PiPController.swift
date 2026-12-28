@@ -191,14 +191,15 @@ extension PiPController: AVPictureInPictureControllerDelegate {
         }
     }
 
-    /// 利用者が小窓を閉じたら、待機も終える。アプリを前面に戻すと iOS が小窓を閉じるので、そのときは続ける
+    /// 利用者が閉じるか、ほかのアプリの小窓に替わったら、待機も終える（録音中は、その録音が終わってから）。
+    /// アプリを前面に戻すと iOS が小窓を閉じるので、そのときは続ける
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         SharedLog.add("pip", "PiP 終了")
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 if PiPController.shared.controller === controller,
                    UIApplication.shared.applicationState == .background {
-                    AppRecorder.shared.stopStandby()
+                    AppRecorder.shared.pictureInPictureClosed()
                 }
             }
         }
