@@ -67,20 +67,27 @@ def load_cases(path):
 
 
 def user_message(case):
-    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文を声で直す指示（#198）"""
+    """アプリが送るのと同じ形。`selection` のあるケースは、選んだ文への声の指示・質問（#198・#232）"""
     if "selection" in case:
+        count = sum(c not in "\r\n" for c in case["selection"])
         return (f"<selection>{case['selection']}</selection>\n"
+                f"<count>{count}</count>\n"
                 f"<instruction>{case['input']}</instruction>")
     return f"<transcript>{case['input']}</transcript>"
 
 
-def request_body(model, system, message):
+def max_tokens(case):
+    """アプリの上限と同じ。選んだ文を直すときは、長さに合わせて増やす（#231）"""
+    return max(MAX_TOKENS, 2048 + len(case.get("selection", "")) * 2)
+
+
+def request_body(model, system, message, max_tokens=MAX_TOKENS):
     params = MODELS[model]["params"]
     messages = [{"role": "user", "content": message}]
     if MODELS[model]["provider"] == "openai":
-        return {**params, "max_output_tokens": MAX_TOKENS, "instructions": system,
+        return {**params, "max_output_tokens": max_tokens, "instructions": system,
                 "input": messages, "store": False}
-    return {**params, "max_tokens": MAX_TOKENS, "system": system, "messages": messages}
+    return {**params, "max_tokens": max_tokens, "system": system, "messages": messages}
 
 
 def parse(provider, data):
@@ -277,7 +284,8 @@ def main():
         elif provider == "claude-cli":
             output, stop_reason, usage, seconds = call_claude_cli(model, prompt, user_message(case))
         else:
-            data, seconds = call(request_body(model, systems[prompt], user_message(case)), *endpoints[model])
+            data, seconds = call(request_body(model, systems[prompt], user_message(case), max_tokens(case)),
+                                 *endpoints[model])
             output, stop_reason = parse(provider, data)
             usage = data["usage"]
         price_in, price_out = MODELS[model]["price"]
@@ -300,7 +308,7 @@ def main():
     report = "\n".join([f"# 評価結果 {stamp}", "",
                         f"{len(cases)} 件 × {args.repeat} 回、合計 {len(rows)} リクエスト、費用 ${total:.3f}。"
                         f"end_turn 以外の stop_reason: {dict(bad) or 'なし'}。"
-                        f"出力トークン（思考込み）の最大: {max(r['output_tokens'] for r in rows)} / {MAX_TOKENS}", "",
+                        f"出力トークン（思考込み）の最大: {max(r['output_tokens'] for r in rows)} / {max(map(max_tokens, cases))}", "",
                         summarize(rows), "", "## 期待と合わなかった出力", "", differences(rows, cases)])
     (args.out / f"{stamp}.md").write_text(report, encoding="utf-8")
     print(summarize(rows))

@@ -541,12 +541,13 @@ final class FlickPadView: UIView {
     private let closeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     /// 一覧を開いている間は隠すビュー
     private var coveredViews: [UIView] = []
-    /// 候補の帯に重ねる「選んだ文を声で直す」
+    /// 候補の帯に重ねる「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
     private let spaceButton = SpaceKey(type: .system)
     private let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
+    private let deleteKey = DeleteKey()
     private var modifyButton: UIButton?
     private weak var activeKey: FlickButton?
 
@@ -580,16 +581,20 @@ final class FlickPadView: UIView {
         }
     }
 
-    /// 一覧を開く・閉じるボタンは、キーボードの角にあって押しにくいので、上端と右端の余白まで反応させる（#202）。
-    /// 下はすぐ削除キーなので、すき間の半分までにする
+    /// 角にあって押しにくいキーの、反応する範囲を広げる（#202・#235）。
+    /// 一覧を開く・閉じるボタンは、上端と右端の余白、左の候補の端、下の削除キーの上の端まで。
+    /// 削除キーは右端の余白まで。上の端は、一覧のボタンが出ている間だけ譲る
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let button = isExpanded ? closeButton : openButton
-        if !isHidden, isUserInteractionEnabled, alpha > 0.01, !button.isHidden {
-            let frame = button.convert(button.bounds, to: self)
-            let area = CGRect(x: frame.minX, y: bounds.minY,
-                              width: bounds.maxX - frame.minX, height: frame.maxY + 3 - bounds.minY)
-            if area.contains(point) { return button }
+        guard !isHidden, isUserInteractionEnabled, alpha > 0.01, bounds.contains(point) else {
+            return super.hitTest(point, with: event)
         }
+        let button = isExpanded ? closeButton : openButton
+        let deleteFrame = deleteKey.convert(deleteKey.bounds, to: self)
+        if !button.isHidden {
+            let left = button.convert(button.bounds, to: self).minX - 12
+            if point.x >= left, point.y < deleteFrame.minY + 6 { return button }
+        }
+        if point.x >= deleteFrame.minX, point.y >= deleteFrame.minY, point.y < deleteFrame.maxY { return deleteKey }
         return super.hitTest(point, with: event)
     }
 
@@ -625,11 +630,17 @@ final class FlickPadView: UIView {
         closeButton.setImage(UIImage(systemName: "chevron.up"), for: .normal)
         closeButton.accessibilityLabel = "候補の一覧を閉じる"
         for (button, expanded) in [(openButton, true), (closeButton, false)] {
-            button.addAction(UIAction { [weak self] _ in
+            let toggle = { [weak self] in
                 // 指を置いたままのキーを先に入れて、候補を最新にする
                 self?.activeKey?.commit()
                 self?.setExpanded(expanded && self?.candidates.texts.isEmpty == false)
-            }, for: .touchUpInside)
+            }
+            // 指を離すのを待たずに開閉する。短く触れても、指がずれても反応させる（#235）
+            button.addAction(UIAction { _ in toggle() }, for: .touchDown)
+            button.accessibilityActivateBlock = {
+                toggle()
+                return true
+            }
         }
         let separator = UIView()
         separator.backgroundColor = .separator
@@ -662,8 +673,7 @@ final class FlickPadView: UIView {
         let cursorRow = row([globeButton, left, right])
         cursorRow.spacing = 3
 
-        let delete = DeleteKey()
-        delete.onAction = { [weak self] in self?.send($0) }
+        deleteKey.onAction = { [weak self] in self?.send($0) }
         KeyboardView.styleKey(spaceButton, color: KeyboardView.functionKeyColor)
         spaceButton.setTitle("空白", for: .normal)
         // 指を置いたままのかなを先に入れて、変換中かどうかを確定させる
@@ -683,7 +693,7 @@ final class FlickPadView: UIView {
         }
         let leftColumn = column([voice, other, abc, cursorRow])
         let middleColumns = middle.map { column($0) }
-        let rightColumn = UIStackView(arrangedSubviews: [delete, spaceButton, returnButton])
+        let rightColumn = UIStackView(arrangedSubviews: [deleteKey, spaceButton, returnButton])
         rightColumn.axis = .vertical
         rightColumn.spacing = 6
 
@@ -731,8 +741,8 @@ final class FlickPadView: UIView {
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             bar.heightAnchor.constraint(equalToConstant: CandidateBar.height),
-            delete.heightAnchor.constraint(equalTo: spaceButton.heightAnchor),
-            returnButton.heightAnchor.constraint(equalTo: delete.heightAnchor, multiplier: 2, constant: 6),
+            deleteKey.heightAnchor.constraint(equalTo: spaceButton.heightAnchor),
+            returnButton.heightAnchor.constraint(equalTo: deleteKey.heightAnchor, multiplier: 2, constant: 6),
 
             candidateBar.topAnchor.constraint(equalTo: bar.topAnchor),
             candidateBar.bottomAnchor.constraint(equalTo: bar.bottomAnchor),

@@ -341,6 +341,11 @@ final class DictationSession {
         // 本体アプリで録音するときは、開き直してもキーボードでの録音は始めない
         let usesApp = AppRecording.isAvailable
         if usesApp { draft.isListening = false }
+        // 続きを足した文は、履歴でも同じ記録にまとめる。その記録を人が消していたら、新しく残す
+        if let previous, !baseText.isEmpty {
+            draft.historyID = previous.historyID.flatMap { InputHistory.contains($0) ? $0 : nil }
+            draft.isCopied = previous.isCopied
+        }
         if !isInstruction { draft.save() }
         draftID = draft.id
         keepsResult = false
@@ -626,6 +631,7 @@ final class DictationSession {
                 $0.raw = raw
                 $0.savedAt = time
             }
+            DictationDraft.archive(draftID)
             return finish(.ended(notice: endNotice ?? (raw.isEmpty ? nil : "まだ入力していない文があります")))
         }
         guard !raw.isEmpty else {
@@ -637,6 +643,7 @@ final class DictationSession {
             $0.isListening = false
         }
         guard !isOffScreen, stoppedBy == ownerID else {
+            DictationDraft.archive(draftID)
             return finish(.ended(notice: "まだ入力していない文があります"))
         }
         finish(.enter(raw: raw, isTest: isTest, draftID: draftID))
