@@ -5,6 +5,9 @@ public sealed record HotkeyChoice(int Key, bool Control, bool Alt, bool Shift)
 {
     public static readonly HotkeyChoice Default = new(0x20, Control: true, Alt: true, Shift: false);
 
+    /// <summary>選んだ文への声の指示に使う組み合わせ。変えられないので、録音のキーには選べない</summary>
+    public static readonly HotkeyChoice Edit = new(0x20, Control: true, Alt: true, Shift: true);
+
     public string Title =>
         (Control ? "Ctrl+" : "") + (Alt ? "Alt+" : "") + (Shift ? "Shift+" : "") + (KeyName(Key) ?? "?");
 
@@ -13,7 +16,7 @@ public sealed record HotkeyChoice(int Key, bool Control, bool Alt, bool Shift)
     /// Ctrl との定番の組み合わせ（全選択・コピー・貼り付け・切り取り・取り消し）は選べない。Ctrl+V は文の貼り付けにも使う。
     /// </summary>
     public bool IsValid =>
-        (Control || Alt) && KeyName(Key) is not null && !(Control && !Alt && !Shift && (Key is 'A' or 'C' or 'V' or 'X' or 'Z'));
+        this != Edit && (Control || Alt) && KeyName(Key) is not null && !(Control && !Alt && !Shift && (Key is 'A' or 'C' or 'V' or 'X' or 'Z'));
 
     public override string ToString() => $"{(Control ? 1 : 0) | (Alt ? 2 : 0) | (Shift ? 4 : 0)}:{Key}";
 

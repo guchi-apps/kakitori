@@ -6,6 +6,7 @@ namespace Kakitori;
 /// <summary>
 /// タスクトレイに常駐し、ショートカットキーで録音 → 認識 → 整形 → 貼り付けを行う。
 /// 認識結果と整形結果は、履歴（オンのとき。暗号化する）のほかには、ファイルにもログにも残さない。
+/// ほかのアプリで選んだ文は、指示のキーで録音し、声で直す・質問する。選んだ文・指示・答えは、履歴にも残さない。
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
@@ -15,13 +16,18 @@ internal sealed class TrayApp : ApplicationContext
     private static readonly TimeSpan MaximumRecording = TimeSpan.FromMinutes(5);
     private const string AppName = "kakitori";
 
-    private readonly HttpClient apiClient = new();
+    /// <summary>声で指示する文と、それを選んでいた画面</summary>
+    private sealed record Selection(string Text, IntPtr Window);
+
+    // 打ち切りは TextPolisher が文の長さに応じて行う
+    private readonly HttpClient apiClient = new() { Timeout = Timeout.InfiniteTimeSpan };
     // モデルの取得は数百MBあるので、既定の100秒で打ち切らない
     private readonly HttpClient downloadClient = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly NotifyIcon tray;
     private readonly Icon idleIcon = Icons.Circle(Color.FromArgb(0xF8, 0xB5, 0x00));
     private readonly Icon recordingIcon = Icons.Circle(Color.FromArgb(0xD9, 0x33, 0x3F));
     private readonly Hotkey hotkey = new();
+    private readonly Hotkey editHotkey = new();
     private HotkeyChoice choice = Settings.Hotkey;
     /// <summary>設定でキーを選ぶ間は、登録を外している</summary>
     private bool hotkeySuspended;
@@ -41,6 +47,11 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>直前に入力した文。貼り付けられなかったときに取り出す。メモリにだけ持つ</summary>
     private string? lastText;
     private SettingsForm? settings;
+    /// <summary>今の録音が指示のときの、選んだ文。ふつうの録音では null</summary>
+    private Selection? selection;
+    /// <summary>指示の応答を待つ間だけある。もう一度キーを押すとやめる</summary>
+    private CancellationTokenSource? editing;
+    private EditForm? editForm;
     /// <summary>録音中の途中の文字起こし。本番の認識と同時に動かさないよう、終わるのを待ってから使う</summary>
     private CancellationTokenSource? previewing;
     private Task preview = Task.CompletedTask;
@@ -95,24 +106,26 @@ internal sealed class TrayApp : ApplicationContext
         main.ModelRetryClicked += () => _ = RetryModelAsync();
         main.HotkeyRetryClicked += RegisterHotkey;
         main.HotkeyChangeClicked += () => ShowSettings(selectHotkey: true);
-        main.ApiKeyClicked += () => ShowSettings();
+        main.AIClicked += () => ShowSettings();
         // ほかのアプリがキーを放していれば、ウィンドウを選んだときに登録できる
         main.Activated += (_, _) =>
         {
-            if (!hotkey.IsRegistered && !hotkeySuspended) RegisterHotkey();
+            if (!(hotkey.IsRegistered && editHotkey.IsRegistered) && !hotkeySuspended) RegisterHotkey();
         };
         main.ShowMode(mode.Title());
         main.ShowModel(Light.Wait, "準備しています");
-        ShowApiKeyState();
+        ShowAIState();
 
         tray = new NotifyIcon { Icon = idleIcon, ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => ShowMain();
         hotkey.Pressed += Toggle;
+        editHotkey.Pressed += StartInstruction;
         limit.Tick += (_, _) => Toggle();
         meter.Tick += (_, _) => ShowRecording();
         RegisterHotkey();
         ShowMain();
         if (!hotkey.IsRegistered) Notify($"{choice.Title} を登録できません。ほかのアプリが使っています");
+        else if (!editHotkey.IsRegistered) Notify($"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています");
         else if (crashed) Notify("前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます");
         _ = PrepareModelAsync();
     }
@@ -128,6 +141,7 @@ internal sealed class TrayApp : ApplicationContext
     private void RegisterHotkey()
     {
         hotkey.Register(choice);
+        editHotkey.Register(HotkeyChoice.Edit);
         ShowHotkeyState();
     }
 
@@ -135,6 +149,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         hotkeySuspended = true;
         hotkey.Unregister();
+        editHotkey.Unregister();
     }
 
     private void ResumeHotkey()
@@ -153,6 +168,7 @@ internal sealed class TrayApp : ApplicationContext
             RegisterHotkey();
             return $"{next.Title} はほかのアプリが使っているため、登録できません";
         }
+        editHotkey.Register(HotkeyChoice.Edit);
         choice = next;
         Settings.Hotkey = next;
         ShowHotkeyState();
@@ -161,20 +177,23 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ShowHotkeyState()
     {
-        if (hotkey.IsRegistered) main.ShowHotkey(Light.Ok, choice.Title, canRetry: false);
+        if (hotkey.IsRegistered && editHotkey.IsRegistered) main.ShowHotkey(Light.Ok, choice.Title, canRetry: false);
+        else if (hotkey.IsRegistered)
+            main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {HotkeyChoice.Edit.Title} は、ほかのアプリが使っています）", canRetry: true);
         else main.ShowHotkey(Light.Bad, $"{choice.Title} はほかのアプリが使っています", canRetry: true);
         tray.Text = TrayText;
         main.ShowUsage(hotkey.IsRegistered
-            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。閉じてもタスクトレイに残ります。"
+            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。文を選んで {HotkeyChoice.Edit.Title} を押すと、声で直す・質問することができます。閉じてもタスクトレイに残ります。"
             : "使い方: ショートカットキーが使えないあいだは、上のボタンで録音して「コピー」で貼り付けてください。閉じてもタスクトレイに残ります。");
     }
 
     private string TrayText => hotkey.IsRegistered ? $"{AppName}（{choice.Title} で話す）" : AppName;
 
-    private void ShowApiKeyState()
+    private void ShowAIState()
     {
-        if (Settings.ApiKey is null) main.ShowApiKey(Light.Wait, "未設定（そのまま入力）");
-        else main.ShowApiKey(Light.Ok, "保存済み（整えて入力）");
+        var access = Settings.Access;
+        if (access.MissingNotice is null) main.ShowAI(Light.Ok, $"{access.Name}（整えて入力）");
+        else main.ShowAI(Light.Wait, $"{access.Name}: {(access is AIAccess.ChatGPT ? "未ログイン" : "キー未設定")}（そのまま入力）");
     }
 
     private async void Toggle()
@@ -185,6 +204,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 case State.Idle: StartRecording(); break;
                 case State.Recording: await FinishAsync(); break;
+                case State.Working: editing?.Cancel(); break;
             }
         }
         catch (Exception e)
@@ -201,6 +221,56 @@ internal sealed class TrayApp : ApplicationContext
         main.ShowRecordButton($"■ 停止（{elapsed}）", recording: true, enabled: true);
     }
 
+    private async void StartInstruction()
+    {
+        // 録音を止める・応答を待つのをやめるのは、どちらのキーでもよい
+        if (state != State.Idle)
+        {
+            Toggle();
+            return;
+        }
+        try
+        {
+            await StartInstructionAsync();
+        }
+        catch (Exception e)
+        {
+            Notify($"失敗しました: {e.Message}");
+            Reset();
+        }
+    }
+
+    private async Task StartInstructionAsync()
+    {
+        if (Settings.Access.MissingNotice is { } missing)
+        {
+            Notify($"{missing}、声で指示できません。「設定…」で準備してください");
+            return;
+        }
+        if (Paster.IsOwnWindow(Paster.ForegroundWindow))
+        {
+            Notify("kakitori の画面の文には使えません。ほかのアプリで文を選んでください");
+            return;
+        }
+        if (modelTask is { IsCompletedSuccessfully: true })
+        {
+            // 選んだ文を読む間に、別の録音を始めさせない
+            state = State.Working;
+            var window = Paster.ForegroundWindow;
+            var text = await Paster.ReadSelectionAsync(window);
+            if (string.IsNullOrWhiteSpace(text) || TextPolisher.CountCharacters(text) > TextPolisher.EditLimit)
+            {
+                Notify(string.IsNullOrWhiteSpace(text)
+                    ? $"文を選んでから {HotkeyChoice.Edit.Title} を押してください"
+                    : $"選んだ文が長すぎます（{TextPolisher.EditLimit:N0}文字まで）");
+                Reset();
+                return;
+            }
+            selection = new Selection(text, window);
+        }
+        StartRecording();
+    }
+
     private void StartRecording()
     {
         if (modelTask is not { IsCompletedSuccessfully: true })
@@ -215,7 +285,7 @@ internal sealed class TrayApp : ApplicationContext
         main.ShowMessage(null);
         recording.Restart();
         var showText = Settings.LivePreview;
-        status.ShowRecording($"{choice.Title} で終了", () => recorder.Level, showText);
+        status.ShowRecording(selection is null ? $"{choice.Title} で終了" : $"選んだ文への指示・{choice.Title} で終了", () => recorder.Level, showText);
         ShowRecording();
         meter.Start();
         limit.Start();
@@ -289,13 +359,22 @@ internal sealed class TrayApp : ApplicationContext
         status.ShowTranscript(transcript);
         var words = LoadWords();
         var text = WordDictionary.Apply(transcript, words);
-        status.ShowWorking("整えています");
-        var apiKey = Settings.ApiKey;
-        watch.Restart();
-        var result = await new ClaudePolisher(apiClient).PolishAsync(text, mode, words, apiKey);
-        if (apiKey is not null)
+        if (selection is { } selected)
         {
-            Settings.Timings.Add("整形", "API", watch.Elapsed);
+            await EditAsync(selected, text, words);
+            Reset();
+            return;
+        }
+        status.ShowWorking("整えています");
+        var access = Settings.Access;
+        var ready = access.MissingNotice is null;
+        watch.Restart();
+        var result = await new TextPolisher(apiClient).PolishAsync(text, mode, words, access);
+        // 使っている途中でログインが切れることがある
+        ShowAIState();
+        if (ready)
+        {
+            Settings.Timings.Add("整形", access.Name, watch.Elapsed);
             speed.Text += $"・整形 {TimingLog.Seconds(watch.Elapsed)}";
         }
         var pasted = true;
@@ -328,8 +407,73 @@ internal sealed class TrayApp : ApplicationContext
         Reset();
     }
 
+    /// <summary>指示のとおりに直した文か質問への答えを、ウィンドウに出す。元の文はまだ変えない</summary>
+    private async Task EditAsync(Selection selected, string instruction, IReadOnlyList<DictionaryWord> words)
+    {
+        status.ShowWorking("考えています", $"{choice.Title} でやめる");
+        var access = Settings.Access;
+        var watch = Stopwatch.StartNew();
+        using var cancel = editing = new CancellationTokenSource();
+        EditResult result;
+        try
+        {
+            result = await new TextPolisher(apiClient).EditAsync(selected.Text, instruction, words, access, cancel.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Notify("やめました。文は変えていません");
+            return;
+        }
+        finally
+        {
+            editing = null;
+        }
+        Settings.Timings.Add("声の指示", access.Name, watch.Elapsed);
+        ShowAIState();
+        if (result.Kind == EditKind.Failed)
+        {
+            Notify(result.Text);
+            return;
+        }
+        editForm?.Close();
+        editForm = new EditForm(instruction, result);
+        editForm.ReplaceClicked += form => ReplaceAsync(form, selected, result.Text);
+        editForm.Show();
+    }
+
+    private async void ReplaceAsync(EditForm form, Selection selected, string text)
+    {
+        if (state != State.Idle)
+        {
+            Notify("録音や処理が終わってから、もう一度押してください");
+            return;
+        }
+        // 置き換える間に、録音を始めさせない
+        state = State.Working;
+        try
+        {
+            if (text.Length > 0)
+            {
+                lastText = text;
+                copyLast.Enabled = true;
+                main.ShowResult(text);
+            }
+            if (await Paster.ReplaceSelectionAsync(text, selected.Text, selected.Window)) form.Close();
+            else Notify("選んだ文が変わったため、置き換えていません" + (text.Length > 0 ? "。直した文はクリップボードに入れました" : ""));
+        }
+        catch (Exception e)
+        {
+            Notify($"置き換えられませんでした: {e.Message}");
+        }
+        finally
+        {
+            state = State.Idle;
+        }
+    }
+
     private void Reset()
     {
+        selection = null;
         limit.Stop();
         meter.Stop();
         previewing?.Cancel();
@@ -445,7 +589,7 @@ internal sealed class TrayApp : ApplicationContext
         if (settings is null or { IsDisposed: true })
         {
             settings = new SettingsForm(choice, SuspendHotkey, ResumeHotkey, ChangeHotkey);
-            settings.ApiKeyChanged += ShowApiKeyState;
+            settings.AIChanged += ShowAIState;
         }
         settings.Show();
         settings.Activate();
@@ -478,6 +622,8 @@ internal sealed class TrayApp : ApplicationContext
         tray.Visible = false;
         tray.Dispose();
         hotkey.Dispose();
+        editHotkey.Dispose();
+        editing?.Cancel();
         previewing?.Cancel();
         recorder.Cancel();
         // 認識の途中で解放すると落ちるので、そのときはプロセスの終了に任せる

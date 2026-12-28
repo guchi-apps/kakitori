@@ -56,7 +56,7 @@ internal sealed class DictionaryForm : Form
             {
                 Text = "いつも違う表記で入るときに、その表記を「聞き取られ方」に書くと、単語に置き換えます。\n"
                        + $"{WordDictionary.MinimumAliasLength}文字以上で、複数は「、」で区切ります。\n"
-                       + "Claude API のキーを保存しているときは、登録した単語も Anthropic へ送って整えます。",
+                       + "AI で整えるときと声で指示するときは、登録した単語も、設定で選んだ提供元（Anthropic か OpenAI）へ送ります。",
                 AutoSize = true,
             },
         ]);
