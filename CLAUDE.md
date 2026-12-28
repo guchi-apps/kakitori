@@ -42,7 +42,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字と、同じ配列の数字・記号）
   - `KeyFeedback.swift` — 手入力の面のキーのクリック音・振動・押している色。音は入力ビューが `KeyboardInputView` であることが条件
   - `DeleteKey.swift` — 全部の面の削除キー。左へ滑らせて離すと改行の手前まで消す（カーソルの前の文はアプリが返した範囲まで。#137）。左へ滑らせてから上へ動かして離すと、カーソルの前をすべて消す（返った分を消しては読み直す。別の操作や音声の文の入力で止める。実機では未確認。#193）
-  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（版は `project.yml` で固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
+  - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（`ios/Packages/ZenzKanaKanji` で `ZenzaiCPU` の trait を付けて取り込み、版もそこで固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
   - `WebAudioCapture.swift` — 見えない `WKWebView` で `getUserMedia` を使って録音し、16 kHz の PCM を返す。stephancill/ios-keyboard-dictation（MIT License）からの取り込み。**出典の記載を消さない**
   - `DictationDraft.swift` — 聞き取ってまだ入力していない文。画面が作り直されても続けられるように拡張の中に保存し、入力か破棄で消す（放置は24時間で消す）
@@ -73,9 +73,11 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 ## 手入力
 
 - 打った文は履歴に残さず、どこにも送らない（例外は、選んで「声で指示」を使ったときだけ。#198）。単語帳の候補のために、確定した変換と英字の語・回数だけを持つ（`ios/Shared/TypedWords.swift`。読みは持たない。「入力した文を残す」がオフなら数えず消す。パスワード・メール・URL の欄は数えない。#87）
+- 前の文に合わせるニューラル変換 zenz（#248・試験中。本体アプリの設定で、オフ（初期値）・xsmall・small）: 打ち始めに取ったカーソルの前の文（40文字まで。パスワードの欄では取らない）に確定した文字を足して渡す。CPU だけで動かす。空きが少ない・メモリの警告・読み込みの途中で止まった形跡があるときは辞書だけに戻し、理由とメモリを共有ログ（`[zenz]`）に残す。空きのしきい値は仮で、拡張のメモリに収まるかは実機で未確認。測って重みを1つに決めるまで両方（約95MB）を同梱する
+- 重みは Git に入れず、ビルドのたびに `ios/scripts/fetch-zenz.sh` が版と SHA-256 を固定して Hugging Face から取る（`~/Library/Caches/kakitori-zenz` に残る）。依存の llama.cpp は動的フレームワークで、拡張の依存だけでは埋め込まれないので、本体ターゲットで `Frameworks/` へ入れる（`project.yml`。外すとキーボードが起動しない）
 - 変換の辞書はキーボード拡張のメモリを使うので、かなを最初に打つまで読み込まない。録音と同居してメモリ上限に収まるかは実機で未確認
-- ライブ変換（本体アプリの設定。初期値オン。#204）: 下線部分に読みではなく読み全体に対応する先頭候補を出し、先頭の文節が数打鍵続けて同じで後ろに読みが十分残るときは自動で確定する（`KanaComposer.swift`。長さと回数は仮で、実機の体感は未確認）。かなのまま入れるときは、2番目の候補に出る読みを選ぶ。前の文は見ない
-- 前の文に合う漢字は端末内のニューラル変換 zenz で選び（#248。拡張のメモリに収まるかは実機で未確認）、打ち間違いは AI を使わず端末内で直す（#249）と決めた。どちらも未実装。打った文は変換のために外へ送らない。jev・Claude・Apple の端末内モデルとの比較は `eval/kana/README.md`（#219）
+- ライブ変換（本体アプリの設定。初期値オン。#204）: 下線部分に読みではなく読み全体に対応する先頭候補を出し、先頭の文節が数打鍵続けて同じで後ろに読みが十分残るときは自動で確定する（`KanaComposer.swift`。長さと回数は仮で、実機の体感は未確認）。かなのまま入れるときは、2番目の候補に出る読みを選ぶ。前の文を見るのは上の zenz がオンのときだけ
+- 打ち間違いは AI を使わず端末内で直すと決めた（#249。未実装）。打った文は変換のために外へ送らない。前の文に合わせる手段として jev・Claude・Apple の端末内モデルと比べた記録は `eval/kana/README.md`（#219）
 
 ## 検証で分かっている前提（変えるときは実機で確かめ直す）
 

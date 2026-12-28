@@ -32,6 +32,9 @@ final class AppState {
     var liveConversionEnabled = LiveConversionSetting.isEnabled {
         didSet { LiveConversionSetting.isEnabled = liveConversionEnabled }
     }
+    var neuralKanaModel = NeuralKanaModel.current {
+        didSet { NeuralKanaModel.current = neuralKanaModel }
+    }
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
