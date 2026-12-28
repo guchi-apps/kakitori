@@ -36,3 +36,29 @@ jobs:
 
       - name: Check version.json
         run: jq -e '.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' version.json
+
+  # Windows 版。自動マージ前の CI 待ちと自動修復は、この「CI」ワークフローだけを見る（#279）
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test windows/Kakitori.Tests
+
+      - name: Publish
+        run: dotnet publish windows/Kakitori -c Release -r win-x64 --self-contained -o publish
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: kakitori-windows
+          path: publish
+          if-no-files-found: error
+          retention-days: 30

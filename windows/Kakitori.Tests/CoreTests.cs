@@ -1,0 +1,108 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Kakitori.Core;
+using Xunit;
+
+namespace Kakitori.Tests;
+
+public class CoreTests
+{
+    private sealed class Stub(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        public string? Sent { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Content is not null) Sent = await request.Content.ReadAsStringAsync(token);
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private static string Reply(string text, string stopReason = "end_turn") =>
+        JsonSerializer.Serialize(new { content = new[] { new { type = "text", text } }, stop_reason = stopReason });
+
+    private static Task<PolishResult> Polish(Stub stub, string? key = "test-key") =>
+        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, key);
+
+    [Fact]
+    public async Task 本文をタグで包んで送り_整えた文を返す()
+    {
+        var stub = new Stub(HttpStatusCode.OK, Reply(" 明日行きます。\n"));
+        Assert.Equal(new PolishResult("明日行きます。"), await Polish(stub));
+
+        using var sent = JsonDocument.Parse(stub.Sent!);
+        Assert.Equal("<transcript>えーと明日行きます</transcript>",
+                     sent.RootElement.GetProperty("messages")[0].GetProperty("content").GetString());
+        Assert.Equal(PolishMode.Talk.Prompt(), sent.RootElement.GetProperty("system").GetString());
+    }
+
+    [Fact]
+    public async Task 入力する内容が無ければ空文字() =>
+        Assert.Equal("", (await Polish(new Stub(HttpStatusCode.OK, Reply("<empty>")))).Text);
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "max_tokens")]
+    [InlineData(HttpStatusCode.Unauthorized, "end_turn")]
+    [InlineData(HttpStatusCode.InternalServerError, "end_turn")]
+    public async Task 整えられないときは認識結果のまま理由を返す(HttpStatusCode status, string stopReason)
+    {
+        var result = await Polish(new Stub(status, Reply("途中", stopReason)));
+        Assert.Equal("えーと明日行きます", result.Text);
+        Assert.NotNull(result.Notice);
+    }
+
+    [Fact]
+    public async Task キーが無ければ送らない()
+    {
+        var stub = new Stub(HttpStatusCode.OK, Reply("整えた"));
+        var result = await Polish(stub, key: null);
+        Assert.Equal("えーと明日行きます", result.Text);
+        Assert.Null(stub.Sent);
+    }
+
+    [Theory]
+    [InlineData(0, 3)]
+    [InlineData(700, 8)]
+    [InlineData(100_000, 15)]
+    public void 打ち切り時間は文の長さで延びる(int characters, int seconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(seconds), ClaudePolisher.TimeLimit(characters));
+
+    [Fact]
+    public void プロンプトは3つとも読める() =>
+        Assert.All(Enum.GetValues<PolishMode>(), mode => Assert.Contains("<transcript>", mode.Prompt()));
+
+    [Fact]
+    public void 無音と短すぎる録音は声なしにする()
+    {
+        Assert.False(Audio.HasSpeech(new float[Audio.SampleRate]));
+        Assert.False(Audio.HasSpeech(Enumerable.Repeat(0.5f, 100).ToArray()));
+        Assert.True(Audio.HasSpeech(Enumerable.Repeat(0.5f, Audio.SampleRate).ToArray()));
+        Assert.Equal([0.5f, -1f], Audio.ToSamples([0x00, 0x40, 0x00, 0x80]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task モデルは照合できたときだけ残す(bool matches)
+    {
+        var directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("model")));
+            var model = new SpeechModel("m.bin", new Uri("https://example.invalid/m.bin"), 5,
+                                        matches ? hash : new string('0', 64));
+            var client = new HttpClient(new Stub(HttpStatusCode.OK, "model"));
+
+            if (matches) Assert.Equal("model", File.ReadAllText(await model.EnsureAsync(client, directory)));
+            else await Assert.ThrowsAsync<InvalidDataException>(() => model.EnsureAsync(client, directory));
+
+            Assert.Equal(matches ? 1 : 0, Directory.GetFiles(directory).Length);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}
