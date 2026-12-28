@@ -56,6 +56,8 @@ final class AppRecorder {
     @ObservationIgnored private var reopenCount = 0
     /// 録音用のセッション（ほかのアプリの音量を下げる）に切り替えていて、待機用へ戻す必要があるか
     @ObservationIgnored private var needsRestore = false
+    /// 割り込み（電話など）の最中。終了の通知は届かないことがあるので、録音できたときと前面に戻ったときにも消す
+    @ObservationIgnored private var isInterrupted = false
     @ObservationIgnored private var transcriber: Transcriber?
     @ObservationIgnored private var state: AppRecording.State?
     @ObservationIgnored private var heartbeat: Timer?
@@ -109,6 +111,9 @@ final class AppRecorder {
 
     /// 一度「待機を始める」を押したら、アプリを開くたびに待機する。「待機を終える」でやめる
     func resumeStandbyIfWanted() {
+        // 割り込みの終了が届かず、録音用のまま残っていたら、ここで待機用へ戻す
+        isInterrupted = false
+        if isStandingBy, !isRecording { restoreStandbySession() }
         if UserDefaults.standard.bool(forKey: Self.autoKey) { startStandby() }
     }
 
@@ -150,6 +155,7 @@ final class AppRecorder {
         guard isStandingBy else { return }
         // このあとセッションを止めるので、待機用への開き直しは要らない
         needsRestore = false
+        isInterrupted = false
         if isRecording { finish(text: state?.text ?? "", notice: "本体アプリの待機を終えました") }
         isStandingBy = false
         heartbeat?.invalidate()
@@ -195,7 +201,7 @@ final class AppRecorder {
 
     /// 下げた音量は、セッションを一度止めないと戻らないことがあるので、止めてから待機の設定で開き直す
     private func restoreStandbySession() {
-        guard needsRestore else { return }
+        guard needsRestore, !isInterrupted else { return }
         needsRestore = false
         keepAlive?.stop()
         do {
@@ -233,14 +239,16 @@ final class AppRecorder {
         SharedLog.add("app", "音声の割り込み: \(began ? "開始" : "終了")")
         if began {
             // 割り込み中はセッションを開き直せない。待機用の設定は、割り込みが終わってから戻す
-            needsRestore = false
+            isInterrupted = true
             if isRecording { finishRecording() }
         } else {
+            isInterrupted = false
             do {
                 // 割り込みの間に始まった録音があれば、マイクを使えるままにする
                 if isRecording { try activateRecordingSession() } else {
                     try configureStandbySession()
                     try AVAudioSession.sharedInstance().setActive(true)
+                    needsRestore = false
                 }
                 keepAlive?.stop()
                 try startKeepAlive()
@@ -335,6 +343,7 @@ final class AppRecorder {
             return microphoneFailed()
         }
         switchFailed = false
+        isInterrupted = false
         isRecording = true
         (heardSamples, peakLevel) = (0, 0)
         meter = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
