@@ -98,6 +98,20 @@
 
 記録は [`results/20261227-1638-cases-edit.md`](results/20261227-1638-cases-edit.md)。
 
+### 長い文と大まかな指示（#231）
+
+2026-12-28、[`cases-edit-long.jsonl`](cases-edit-long.jsonl) の 8 件 × 2 回、Claude Code 経由の Sonnet 5.6、6 並列。文は似た段落を並べた架空のもの。
+
+| 指示 | 約 1,900 字 | 約 4,000 字 | 約 6,000 字 |
+|---|---|---|---|
+| 要約 | 1.6〜1.8 秒 | 1.9〜3.7 秒 | 3.8〜4.0 秒 |
+| 全部を書き直す | 11.0〜12.0 秒 | 18.9〜20.6 秒 | 29.1〜29.5 秒 |
+
+- それまでの上限（2,000 字まで・25 秒・`max_tokens` 4096）では、約 4,000 字の書き直しの出力が 4,000 トークン前後で上限に掛かり、約 6,000 字は時間も超える。6,000 字まで・10 + 文字数 ÷ 100 秒（最長 60 秒）・`max_tokens` 2048 + 文字数 × 2（最低 4096）にした
+- 前のプロンプトでは、約 1,900 字に「いい感じに直して」で `<unclear>` が返った（1 回中 1 回）。要約と大まかな指示の扱いを書き足し、2 回とも直した文が返った
+- 約 4,000 字の一語だけの置き換えは、2 回とも残りの文を変えなかった
+- 短い文の 21 件 × 3 回は、完全一致 42/42、必須・禁止語 62/63 で変わらない（[結果](results/20261228-0231-cases-edit.md)）。長い文の記録は [`results/20261228-0231-cases-edit-long.md`](results/20261228-0231-cases-edit-long.md)
+
 ## OpenAI のモデル（品質だけの参考値）
 
 2026-12-20、ChatGPT にログイン済みの Codex CLI で呼んだ（API ではなくサブスクの利用枠）。29 件 × **1 回**、推論は `low`。
@@ -168,6 +182,7 @@ API キーが無ければ、ログイン済みの Claude Code で呼べる。
 python3 eval/run.py --models sonnet-cli --prompts memo --cases eval/cases-memo.jsonl --jobs 4
 python3 eval/run.py --models sonnet-cli --prompts issue --cases eval/cases-issue.jsonl --jobs 4
 python3 eval/run.py --models sonnet-cli --prompts edit --cases eval/cases-edit.jsonl --jobs 4
+python3 eval/run.py --models sonnet-cli --prompts edit --cases eval/cases-edit-long.jsonl --jobs 4
 ```
 
 `--models`・`--prompts`・`--repeat` で絞れる（指定が無ければ Opus と Haiku。Sonnet は `--models sonnet`）。`--cases eval/cases-long.jsonl` で長い入力を測る。結果は `eval/results/` に日時の名前で残る。

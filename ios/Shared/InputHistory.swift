@@ -8,6 +8,8 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     let text: String
     /// 整形や単語帳で文が変わったときの認識結果。変わっていなければ nil
     let raw: String?
+    /// 聞き取ったが、まだ入力欄に入れていない（#231）。入れたら nil に戻る
+    var isHeld: Bool?
 }
 
 /// 1 日分の集計。本文は持たないので、履歴を消しても残る
@@ -39,38 +41,50 @@ enum InputHistory {
 
     // MARK: - 書く（キーボード）
 
-    /// 入力した文を記録し、履歴に残したときはその ID を返す。空の文（フィラーだけだった）は数えない
+    /// 入力した文を記録し、履歴に残したときはその ID を返す。空の文（フィラーだけだった）は数えない。
+    /// `held` は、入力する前に `hold` で残した記録の ID。二重に残さず、入力した記録に置き換える
     @discardableResult
-    static func record(text: String, raw: String, at date: Date = Date()) -> UUID? {
-        guard !text.isEmpty else { return nil }
-        addToStats(characters: text.count, at: date)
-        guard isEnabled, let directory = directory(), BackupExclusion.apply(to: directory) else { return nil }
-        let entry = HistoryEntry(id: UUID(), date: date, text: text, raw: raw == text ? nil : raw)
-        let name = "\(Int64(date.timeIntervalSince1970 * 1000))-\(entry.id.uuidString).json"
-        do {
-            let data = try JSONEncoder().encode(entry)
-            try data.write(to: directory.appendingPathComponent(name),
-                           options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            SharedLog.add("history", "履歴を保存できませんでした: \(error.localizedDescription)")
+    static func record(text: String, raw: String, held: UUID? = nil, at date: Date = Date()) -> UUID? {
+        guard !text.isEmpty else {
+            if let held { delete(held) }
             return nil
         }
+        addToStats(characters: text.count, at: date)
+        guard isEnabled, let directory = directory() else { return nil }
+        let old = held.flatMap { fileName(of: $0, in: directory) }
+        let entry = HistoryEntry(id: held ?? UUID(), date: date, text: text, raw: raw == text ? nil : raw)
+        guard let new = add(entry, in: directory) else { return nil }
+        // 書けてから前の記録を消す。日時が変わるので、ファイル名も変わる
+        if let old, old != new { try? FileManager.default.removeItem(at: directory.appendingPathComponent(old)) }
         prune(in: directory)
         return entry.id
+    }
+
+    /// 聞き取ったが、まだ入力していない文を残す（#231）。入力されないまま破棄・期限切れになっても、履歴で拾えるようにする。
+    /// 集計は、入力したときに `record` で数える。`id` があれば同じ記録を書き換え、その記録を人が消していたら何もしない
+    static func hold(_ id: UUID?, text: String, raw: String, at date: Date) -> UUID? {
+        guard !text.isEmpty, isEnabled, let directory = directory() else { return id }
+        let raw = raw == text ? nil : raw
+        if let id {
+            guard let old = find(id, in: directory), old.entry.text != text || old.entry.raw != raw else { return id }
+            write(HistoryEntry(id: id, date: old.entry.date, text: text, raw: raw, isHeld: true), to: old.url)
+            return id
+        }
+        let entry = HistoryEntry(id: UUID(), date: date, text: text, raw: raw, isHeld: true)
+        guard add(entry, in: directory) != nil else { return nil }
+        prune(in: directory)
+        return entry.id
+    }
+
+    static func contains(_ id: UUID) -> Bool {
+        directory().flatMap { fileName(of: id, in: $0) } != nil
     }
 
     /// 「認識結果に戻す」や別のモードでの入れ直しで入力欄の文を置き換えたとき、記録も合わせる
     static func replace(_ id: UUID?, from old: String, to text: String, raw: String) {
         addToStats(characters: text.count - old.count, at: Date(), counted: false)
-        guard let id, let directory = directory(),
-              let name = fileNames(in: directory).first(where: { $0.contains(id.uuidString) }) else { return }
-        let url = directory.appendingPathComponent(name)
-        guard let data = try? Data(contentsOf: url),
-              let entry = try? JSONDecoder().decode(HistoryEntry.self, from: data),
-              let updated = try? JSONEncoder().encode(HistoryEntry(id: entry.id, date: entry.date, text: text,
-                                                                   raw: raw == text ? nil : raw))
-        else { return }
-        try? updated.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let id, let directory = directory(), let old = find(id, in: directory) else { return }
+        write(HistoryEntry(id: id, date: old.entry.date, text: text, raw: raw == text ? nil : raw), to: old.url)
     }
 
     // MARK: - 読む・消す（本体アプリ）
@@ -85,9 +99,14 @@ enum InputHistory {
         }
     }
 
-    static func delete(_ entry: HistoryEntry) {
+    /// 単語帳に使う文。まだ入力していない文の語は、登録も固有名詞の判定の送信もしない
+    static func enteredTexts(in entries: [HistoryEntry]) -> [String] {
+        entries.filter { $0.isHeld != true }.map(\.text)
+    }
+
+    static func delete(_ id: UUID) {
         guard let directory = directory() else { return }
-        for name in fileNames(in: directory) where name.contains(entry.id.uuidString) {
+        for name in fileNames(in: directory) where name.contains(id.uuidString) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
@@ -149,6 +168,37 @@ enum InputHistory {
     private static func fileNames(in directory: URL) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         return names.filter { $0.hasSuffix(".json") }.sorted()
+    }
+
+    private static func fileName(of id: UUID, in directory: URL) -> String? {
+        fileNames(in: directory).first { $0.contains(id.uuidString) }
+    }
+
+    private static func find(_ id: UUID, in directory: URL) -> (entry: HistoryEntry, url: URL)? {
+        guard let name = fileName(of: id, in: directory) else { return nil }
+        let url = directory.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url),
+              let entry = try? JSONDecoder().decode(HistoryEntry.self, from: data) else { return nil }
+        return (entry, url)
+    }
+
+    /// 新しいファイルに書き、その名前を返す
+    private static func add(_ entry: HistoryEntry, in directory: URL) -> String? {
+        guard BackupExclusion.apply(to: directory) else { return nil }
+        let name = "\(Int64(entry.date.timeIntervalSince1970 * 1000))-\(entry.id.uuidString).json"
+        return write(entry, to: directory.appendingPathComponent(name)) ? name : nil
+    }
+
+    @discardableResult
+    private static func write(_ entry: HistoryEntry, to url: URL) -> Bool {
+        do {
+            try JSONEncoder().encode(entry)
+                .write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            SharedLog.add("history", "履歴を保存できませんでした: \(error.localizedDescription)")
+            return false
+        }
     }
 
     private static func prune(in directory: URL) {
