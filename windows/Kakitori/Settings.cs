@@ -65,6 +65,14 @@ internal static class Settings
         }
     }
 
+    /// <summary>保存したキーが指示のキーと重なっていたら、標準のキーを保存し直して true を返す（知らせるのは1回だけ）</summary>
+    public static bool ResetTakenHotkey()
+    {
+        if (!File.Exists(HotkeyPath) || !HotkeyChoice.IsTaken(File.ReadAllText(HotkeyPath))) return false;
+        Hotkey = HotkeyChoice.Default;
+        return true;
+    }
+
     public static string? ApiKey
     {
         get

@@ -31,7 +31,7 @@ public sealed class ChatGPTLogin(ChatGPTAccount account, Action<string> openBrow
         var credential = account.Credential;
         string state = Random(), nonce = Random(), verifier = Random();
 
-        var answer = await ReceiveAsync(state, () => openBrowser(AuthorizeUrl(credential, state, nonce, verifier)),
+        var answer = await ReceiveAsync(state, () => Open(AuthorizeUrl(credential, state, nonce, verifier)),
                                         cancellationToken);
         if (answer.TryGetValue("error", out var error))
             throw new ChatGPTLoginException(error == "access_denied"
@@ -71,6 +71,19 @@ public sealed class ChatGPTLogin(ChatGPTAccount account, Action<string> openBrow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             throw new ChatGPTLoginException("ログイン情報を保存できませんでした");
+        }
+    }
+
+    private void Open(string url)
+    {
+        try
+        {
+            openBrowser(url);
+        }
+        catch (Exception)
+        {
+            // 起動に失敗した例外の文には URL（id_token_hint を含む）が入りうるので、引き継がない
+            throw new ChatGPTLoginException("ブラウザを開けませんでした。既定のブラウザの設定を確かめてください");
         }
     }
 

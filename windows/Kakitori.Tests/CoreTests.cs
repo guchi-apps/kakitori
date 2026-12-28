@@ -26,6 +26,15 @@ public class CoreTests
     private static Task<PolishResult> Polish(Stub stub, string? key = "test-key", DictionaryWord[]? words = null) =>
         new TextPolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, words ?? [], new AIAccess.Claude(key));
 
+    [Theory]
+    [InlineData("MSDEVLineSelect", null, true)]
+    [InlineData("VisualStudioEditorOperationsLineCutCopyClipboardTag", null, true)]
+    [InlineData("UnicodeText", "{\"isFromEmptySelection\":true}", true)]
+    [InlineData("UnicodeText", "{\"isFromEmptySelection\":false}", false)]
+    [InlineData("UnicodeText", null, false)]
+    public void 選ばずに行をコピーしたことを目印で見分ける(string format, string? data, bool expected) =>
+        Assert.Equal(expected, LineCopy.IsWholeLine([format], data is null ? null : System.Text.Encoding.Unicode.GetBytes(data)));
+
     [Fact]
     public async Task 本文をタグで包んで送り_整えた文を返す()
     {
@@ -165,6 +174,8 @@ public class GpuGuardTests : IDisposable
     public void ショートカットキーは表記と保存した形から戻せる()
     {
         Assert.Equal("Ctrl+Alt+Space", HotkeyChoice.Default.Title);
+        Assert.True(HotkeyChoice.IsTaken(HotkeyChoice.Edit + "\n"));
+        Assert.False(HotkeyChoice.IsTaken(HotkeyChoice.Default.ToString()));
         var choice = new HotkeyChoice(0x78, Control: true, Alt: false, Shift: true);
         Assert.Equal("Ctrl+Shift+F9", choice.Title);
         Assert.Equal(choice, HotkeyChoice.Parse(choice.ToString()));
