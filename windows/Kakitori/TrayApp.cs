@@ -170,8 +170,9 @@ internal sealed class TrayApp : ApplicationContext
             copyLast.Enabled = true;
             // 貼り付けに失敗しても取り出せるように、先に残す
             recorded = Settings.History.Add(result.Text, transcript, DateTimeOffset.Now);
-            if (history is { IsDisposed: false }) history.Reload();
             pasted = await Paster.PasteAsync(result.Text, target);
+            // 読めないと確認の画面が出るので、貼り付けた後にする
+            if (history is { IsDisposed: false }) history.Reload();
         }
         // 通知は後のもので上書きされるので、1つにまとめる
         var unpolished = result.Notice is null ? "" : $"{result.Notice}整えていません。";

@@ -9,12 +9,24 @@ public sealed record Protector(Func<byte[], byte[]> Protect, Func<byte[], byte[]
 /// <summary>話した内容や単語を、暗号化した JSON のファイルで読み書きする</summary>
 internal static class ProtectedFile
 {
-    /// <summary>書いている途中で止まっても、前の内容が壊れないように置き換える</summary>
+    /// <summary>
+    /// 書いている途中で止まっても、前の内容が壊れないように置き換える。
+    /// 暗号化の失敗も、保存できなかったことを表す IOException にそろえる
+    /// </summary>
     public static void Write<T>(string path, T value, Protector protector)
     {
+        byte[] data;
+        try
+        {
+            data = protector.Protect(JsonSerializer.SerializeToUtf8Bytes(value));
+        }
+        catch (CryptographicException e)
+        {
+            throw new IOException(e.Message, e);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, protector.Protect(JsonSerializer.SerializeToUtf8Bytes(value)));
+        File.WriteAllBytes(temporary, data);
         File.Move(temporary, path, overwrite: true);
     }
 

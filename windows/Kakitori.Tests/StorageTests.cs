@@ -91,6 +91,9 @@ public class StorageTests : IDisposable
         var file = Path.Combine(directory, "file");
         File.WriteAllText(file, "");
         Assert.False(new History(file, Fake).Add("文", "文", Start));
+
+        var broken = new Protector(_ => throw new CryptographicException(), data => data);
+        Assert.False(new History(directory, broken).Add("文", "文", Start));
     }
 
     [Fact]
