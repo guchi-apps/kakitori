@@ -163,6 +163,17 @@ final class KeyboardView: UIView {
         showFromStart(text)
     }
 
+    /// 案内と、まだ入力していない文。案内だけにすると、文が消えたように見える（#264）
+    func showHeld(_ text: String, notice: String) {
+        let band = NSMutableAttributedString(string: "\(notice)\n", attributes: [
+            .font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor.secondaryLabel,
+        ])
+        band.append(NSAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
+        ]))
+        showFromStart(band)
+    }
+
     private func showFromStart(_ text: NSAttributedString) {
         // 読み返すために動かした位置を、描き直しで戻さない
         guard shownFromStart != text.string else { return }

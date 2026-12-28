@@ -54,6 +54,9 @@ final class AppRecorder {
     @ObservationIgnored private var microphone: AVAudioEngine?
     /// この録音で、音声の経路が変わってマイクを開き直した回数
     @ObservationIgnored private var reopenCount = 0
+    /// 録音中に小窓が閉じた（#264）。新しくマイクは開けないが、開いているマイクは使い続け、
+    /// 文を渡し終えてから待機を終える
+    @ObservationIgnored private var endsAfterRecording = false
     /// 録音用のセッション（ほかのアプリの音量を下げる）に切り替えていて、待機用へ戻す必要があるか
     @ObservationIgnored private var needsRestore = false
     /// 割り込み（電話など）の最中。終了の通知は届かないことがあるので、録音できたときと前面に戻ったときにも消す
@@ -115,11 +118,19 @@ final class AppRecorder {
         isInterrupted = false
         if isStandingBy, !isRecording { restoreStandbySession() }
         if UserDefaults.standard.bool(forKey: Self.autoKey) { startStandby() }
+        // 録音中に小窓が閉じていたら、前面にいる間に出し直して待機を続ける
+        guard endsAfterRecording else { return }
+        endsAfterRecording = false
+        if !isRecording { restoreStandbySession() }
+        guard isStandingBy else { return }
+        PiPController.shared.stop()
+        PiPController.shared.start()
     }
 
     /// 「待機を終える」ボタン
     func turnOff() {
         UserDefaults.standard.set(false, forKey: Self.autoKey)
+        AppRecording.isWanted = false
         stopStandby()
     }
 
@@ -138,6 +149,7 @@ final class AppRecorder {
         }
         isStandingBy = true
         UserDefaults.standard.set(true, forKey: Self.autoKey)
+        AppRecording.isWanted = true
         AppRecording.beat()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in AppRecording.beat() }
         SharedLog.add("app", "待機を開始")
@@ -147,8 +159,18 @@ final class AppRecorder {
     /// 小窓が出ないとバックグラウンドでマイクを開けないので、待機をやめる。キーボードは自分で録音する方式に戻る
     func pictureInPictureFailed(_ reason: String) {
         guard isStandingBy else { return }
-        stopStandby()
+        // 開いても待機できないので、キーボードに「開くと直ります」と出させない
+        AppRecording.isWanted = false
+        pictureInPictureClosed()
         message = reason
+    }
+
+    /// 背面で小窓が閉じた。利用者が閉じたときのほか、YouTube などの小窓に替わったときにも来る
+    func pictureInPictureClosed() {
+        guard isStandingBy else { return }
+        guard state != nil else { return stopStandby() }
+        SharedLog.add("app", "録音中に小窓が閉じた。録音が終わるまで続ける")
+        endsAfterRecording = true
     }
 
     func stopStandby() {
@@ -156,7 +178,9 @@ final class AppRecorder {
         // このあとセッションを止めるので、待機用への開き直しは要らない
         needsRestore = false
         isInterrupted = false
-        if isRecording { finish(text: state?.text ?? "", notice: "本体アプリの待機を終えました") }
+        endsAfterRecording = false
+        // 確定を待っている間も、受け渡しを終えてから止める
+        if state != nil { finish(text: state?.text ?? "", notice: "本体アプリの待機を終えました") }
         isStandingBy = false
         heartbeat?.invalidate()
         heartbeat = nil
@@ -201,7 +225,8 @@ final class AppRecorder {
 
     /// 下げた音量は、セッションを一度止めないと戻らないことがあるので、止めてから待機の設定で開き直す
     private func restoreStandbySession() {
-        guard needsRestore, !isInterrupted else { return }
+        // 小窓が無いと、背面で開き直せずに確定の前に待機が落ちるおそれがある。このあと待機を終えるので、そこで戻る
+        guard needsRestore, !isInterrupted, !endsAfterRecording else { return }
         needsRestore = false
         keepAlive?.stop()
         do {
@@ -313,6 +338,8 @@ final class AppRecorder {
         guard isStandingBy, let id = AppRecording.takeStartRequest() else { return }
         // 前の録音が残っていたら（確定待ちや、キーボードが追えなくなったもの）、途中結果で締める
         if state != nil { finish(text: state?.text ?? "", notice: nil) }
+        // 小窓が閉じていれば、いまので待機も終わっている
+        guard isStandingBy else { return }
         state = AppRecording.State(id: id, phase: .recording)
 
         let transcriber = Transcriber(sourceFormat: format)
@@ -347,7 +374,7 @@ final class AppRecorder {
         isRecording = true
         (heardSamples, peakLevel) = (0, 0)
         meter = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.logAudio() }
+            MainActor.assumeIsolated { self?.checkAudio() }
         }
         limitTimer = Timer.scheduledTimer(withTimeInterval: Self.limit, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.finishRecording() }
@@ -378,6 +405,8 @@ final class AppRecorder {
     /// マイクを閉じて、確定した結果を待つ
     private func finishRecording() {
         closeMicrophone()
+        // 音量を戻せずに待機が終わったときは、もう渡し終えている
+        guard state != nil else { return }
         state?.phase = .finalizing
         publish()
         transcriber?.finish()
@@ -410,10 +439,22 @@ final class AppRecorder {
         transcriber = nil
         state?.phase = .done
         state?.text = text
-        state?.notice = notice
+        if let notice { state?.notice = notice }
         publish()
         state = nil
         SharedLog.add("app", "録音終了（\(text.count)文字）")
+        if endsAfterRecording { stopStandby() }
+    }
+
+    /// 小窓が閉じた後に iOS がマイクを止めたら、録音中の表示のまま声が抜け続けないように終える。
+    /// 静かな部屋でも普通は完全なゼロにはならない
+    private func checkAudio() {
+        let isSilent = peakLevel == 0
+        logAudio()
+        guard endsAfterRecording, isSilent else { return }
+        SharedLog.add("app", "小窓が閉じた後、音声が届かないため終える")
+        state?.notice = "ほかの小窓に替わり、録音が止まりました"
+        finishRecording()
     }
 
     /// 本文は残さない

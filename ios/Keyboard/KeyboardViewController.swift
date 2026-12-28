@@ -1212,6 +1212,8 @@ final class KeyboardViewController: UIInputViewController {
             let guide = hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
             if !hasFullAccess {
                 keyboardView.showBand("フルアクセスをオンにしてください", style: .hint)
+            } else if let notice, let draft {
+                keyboardView.showHeld(draft.text ?? draft.raw, notice: notice)
             } else if let notice {
                 keyboardView.showBand(notice, style: .hint)
             } else if let draft {
@@ -1219,6 +1221,9 @@ final class KeyboardViewController: UIInputViewController {
             } else if let selection, selection.count > TextPolisher.editLimit {
                 keyboardView.showBand(
                     "\(selection.count)文字を選んでいます。声で指示できるのは\(TextPolisher.editLimit)文字までです", style: .hint)
+            } else if !hold, AppRecording.isLapsed {
+                // 長押しは、アプリを移ると指が離れて録音が終わるので出さない
+                keyboardView.showBand("今は、アプリを移ると声が途切れます。kakitori を開くと直ります", style: .hint)
             } else if let text = copyText {
                 // 帯は末尾が見えるので、冒頭だけにして渡す
                 let head = text.prefix(24).split(whereSeparator: \.isNewline).joined(separator: " ")
