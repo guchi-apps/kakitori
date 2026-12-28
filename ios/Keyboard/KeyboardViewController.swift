@@ -774,6 +774,8 @@ final class KeyboardViewController: UIInputViewController {
         guard edit != nil else { return }
         session.cancelInstruction()
         edit = nil
+        // 答えをコピーした印を、直前の入力の「コピー」に持ち越さない
+        didCopy = false
         finishSession(notice: notice)
     }
 
