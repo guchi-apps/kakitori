@@ -15,3 +15,7 @@ __pycache__/
 
 # eval/kana の Swift パッケージ
 .build/
+
+# windows/ の .NET
+windows/**/bin/
+windows/**/obj/

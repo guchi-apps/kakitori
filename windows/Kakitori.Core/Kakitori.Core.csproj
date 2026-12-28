@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!-- 整形のプロンプトは iOS 版と同じ eval/prompts/ をそのまま取り込む -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../eval/prompts/rules.txt" LogicalName="rules.txt" />
+    <EmbeddedResource Include="../../eval/prompts/memo.txt" LogicalName="memo.txt" />
+    <EmbeddedResource Include="../../eval/prompts/issue.txt" LogicalName="issue.txt" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,33 @@
+namespace Kakitori.Core;
+
+/// <summary>録音は 16 kHz・モノラル・16 bit。Whisper へは -1〜1 の値で渡す</summary>
+public static class Audio
+{
+    public const int SampleRate = 16000;
+    /// <summary>これより短い録音は、押し間違いとして認識しない</summary>
+    private const int MinimumSamples = SampleRate * 3 / 10;
+    /// <summary>0.1秒の区間の音量がこれを超えなければ、声が無いとみなす。値は仮で、実機では未確認</summary>
+    private const double SilenceLevel = 0.005;
+
+    public static float[] ToSamples(ReadOnlySpan<byte> pcm)
+    {
+        var samples = new float[pcm.Length / 2];
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] = (short)(pcm[i * 2] | pcm[i * 2 + 1] << 8) / 32768f;
+        return samples;
+    }
+
+    /// <summary>無音を認識にかけると、話していない文が作られるので、先に調べる</summary>
+    public static bool HasSpeech(ReadOnlySpan<float> samples)
+    {
+        if (samples.Length < MinimumSamples) return false;
+        const int window = SampleRate / 10;
+        for (var start = 0; start + window <= samples.Length; start += window)
+        {
+            var sum = 0.0;
+            foreach (var sample in samples.Slice(start, window)) sum += sample * sample;
+            if (Math.Sqrt(sum / window) > SilenceLevel) return true;
+        }
+        return false;
+    }
+}

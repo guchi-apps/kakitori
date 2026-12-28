@@ -5,7 +5,7 @@
 - 依存の版を固定する ios/Package.resolved が、ローカルパッケージの exact: と合っている
 - 各ターゲットが iPhone 専用（TARGETED_DEVICE_FAMILY はターゲットに書かないと効かない）
 - 取り込んだ MIT ライセンスのコードの出典表記が残っている
-- API キーらしき文字列がソースに入っていない
+- API キーらしき文字列がソースに入っていない（Windows 版の windows/ も見る）
 - サーバーで認識する API（音声が端末の外へ出る経路）が Swift に入っていない
 - キーボード拡張が認識モデルのダウンロードを始めない
 - 整形・「声で直す」・固有名詞の判定のプロンプトが、評価した eval/prompts/ のファイルと同じ
@@ -58,8 +58,10 @@ if capture.exists() and "stephancill/ios-keyboard-dictation" not in capture.read
     errors.append("WebAudioCapture.swift の出典表記（MIT License）が消えています")
 
 secret = re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}")
-for path in IOS.rglob("*"):
-    if path.suffix in {".swift", ".plist", ".yml", ".md", ".entitlements"} and path.is_file():
+secret_suffixes = {".swift", ".plist", ".yml", ".md", ".entitlements", ".cs", ".csproj", ".json"}
+for path in [*IOS.rglob("*"), *(IOS.parent / "windows").rglob("*")]:
+    # bin・obj はビルドの出力
+    if path.suffix in secret_suffixes and path.is_file() and not {"bin", "obj"} & set(path.parts):
         if secret.search(path.read_text(encoding="utf-8", errors="ignore")):
             errors.append(f"API キーらしき文字列があります: {path.relative_to(IOS.parent)}")
 

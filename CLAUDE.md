@@ -29,6 +29,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 |---|---|---|
 | 軽い点検（CI と同じ） | `python3 ios/scripts/check-project.py` | どこでも |
 | ビルドが通るか | `ios/scripts/remote-build-check.sh` | サブPC（Tailscale 越しに Mac mini でビルド）か Mac |
+| Windows 版のテストとビルド | `dotnet test windows/Kakitori.Tests`・`dotnet publish windows/Kakitori -c Release -r win-x64 --self-contained` | CI の `windows` ジョブ（.NET 10 SDK があれば Linux でもコンパイルとテストはできる） |
 
 - `check-project.py` は `project.yml` の sources の実在・出典表記・API キーの混入だけを見る。**ビルドの代わりにはならない**
 - `remote-build-check.sh` の Mac 上の作業ディレクトリは既定が全 worktree 共通なので、並行するセッションがあると別の作業ツリーがビルドされうる。`MAC_WORK_DIR=/tmp/kakitori-ios-build-check-<Issue番号>` を付けて実行する
@@ -65,6 +66,18 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `AIUsageSender.swift` — `AIUsage` の日ごと・モデルごとの累計を AIDE へ送り、ステータスハブの「アプリ別のAI利用」に出す（#210。受け口の仕様は guchi-apps/aide の `docs/kakitori-ai-usage.md`）。送るのは日付（西暦に直す）・モデル名・回数・トークン数だけで、項目を足すと AIDE が全体を断る。本体アプリの「AI」で送信用トークンを保存するまで送らない。使用量を記録した後（キーボード・本体アプリ）と本体アプリを開いたときに送り、内容が同じなら送らない。401 の後は、貼り直すか「今すぐ送る」まで自動では送らない。端末は1台が前提。実機では未確認
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く。入力せずに終わった文（中断・時間切れ・入力先の変化など）も、録音の終わりと画面を出したときに「未入力」（`isHeld`）として残し、入力したら同じ記録を置き換える（入力の前に履歴をオフにしていたら記録を消す。#231。集計・原稿用紙・単語帳には、入力した文だけを使う。破棄で消すが、コピーした文は残す）
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
+
+## Windows 版（`windows/`。#279）
+
+タスクトレイに常駐し、Ctrl+Alt+Space で録音を開始・停止して、整えた文を使っているアプリへ貼り付ける。iOS 版とコードは共有しない（共有するのは `eval/prompts/` の整形プロンプトだけ。埋め込みリソースとして取り込む）。かな入力は作らない。**録音・認識・貼り付けは実機で未確認。**
+
+- `Kakitori.Core/` — 画面に依存しない部分（整形の通信、無音の判定、認識モデルの取得）。整形のリクエストの形・打ち切り時間・失敗時の扱いは iOS 版の `TextPolisher.swift` に合わせる
+- `Kakitori/` — 常駐アプリ（.NET 10 の WinForms。録音は NAudio、認識は Whisper.net の CPU 版）
+- `Kakitori.Tests/` — Core のテスト
+- 文字起こしは PC 内の Whisper（large-v3-turbo の量子化版。版と SHA-256 を固定して初回に取得）。音声は外へ送らない
+- API キーは DPAPI で暗号化して `%APPDATA%\kakitori` に置く。認識結果と整形結果はファイルにもログにも残さない
+- CI のジョブは `ci.yml` に置く（自動マージ前の CI 待ちと自動修復は「CI」だけを見る）。実行ファイルは CI の成果物 `kakitori-windows`（30日で消える）。版ごとの配布は未対応で、`version.json` とは対応していない
+- まだ無いもの: 履歴、単語帳、ChatGPT のプランの枠、選んだ文への声の指示、話しながら直す
 
 ## 音声認識は端末内だけ
 
