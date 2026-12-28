@@ -526,7 +526,7 @@ private final class FilledRowsLayout: UICollectionViewLayout {
     }
 }
 
-/// フリックの面（かな、または数字・記号）。上が変換候補の帯、下が 5 列 × 4 段のキー
+/// フリックの面（かな、または数字・記号）。上から入力中の読み、変換候補の帯、5 列 × 4 段のキー
 final class FlickPadView: UIView {
     enum Kind { case kana, number }
 
@@ -536,6 +536,9 @@ final class FlickPadView: UIView {
 
     private let kind: Kind
     private let candidateBar = CandidateBar()
+    /// 打ったままの読み。下線の文字は変換後の表記になるので、打ち間違いはここで確かめる（#267）。
+    /// 打ち始めにキーが動かないように、空でも場所を取っておく
+    private let readingLabel = UILabel()
     /// 帯を開いた一覧。右の列（削除・次候補・確定）を残して、ほかの場所に重ねる
     private let candidateGrid = CandidateBar(grid: true)
     private let openButton = UIButton(type: .system)
@@ -561,9 +564,13 @@ final class FlickPadView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
 
-    func showCandidates(_ texts: [String], selected: Int?, composing: Bool, keepingPosition: Bool = false) {
+    func showCandidates(_ texts: [String], selected: Int?, reading: String, keepingPosition: Bool = false) {
+        let composing = !reading.isEmpty
         // 面の切り替えなどのアニメーションの中で呼ばれても、文字を重ねたり薄くしたりせずに差し替える
         UIView.performWithoutAnimation {
+            readingLabel.text = reading
+            readingLabel.isAccessibilityElement = composing
+            readingLabel.accessibilityLabel = "読み、\(reading)"
             candidates = (texts, selected)
             candidateBar.show(texts, selected: selected, keepingPosition: keepingPosition)
             openButton.isHidden = texts.isEmpty
@@ -619,6 +626,12 @@ final class FlickPadView: UIView {
     }
 
     private func build() {
+        readingLabel.font = .systemFont(ofSize: 13)
+        readingLabel.textColor = .secondaryLabel
+        // 長い読みは先頭を省き、打ったばかりの文字を見せる
+        readingLabel.lineBreakMode = .byTruncatingHead
+        readingLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(readingLabel)
         let bar = UIView()
         candidateBar.onSelect = { [weak self] in self?.onSelectCandidate?($0) }
         candidateGrid.onSelect = { [weak self] index in
@@ -737,7 +750,12 @@ final class FlickPadView: UIView {
             separator.widthAnchor.constraint(equalToConstant: 1),
             separator.heightAnchor.constraint(equalToConstant: 24),
 
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            readingLabel.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            readingLabel.heightAnchor.constraint(equalToConstant: 16),
+            readingLabel.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 12),
+            readingLabel.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -12),
+
+            stack.topAnchor.constraint(equalTo: readingLabel.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
@@ -751,7 +769,7 @@ final class FlickPadView: UIView {
             candidateBar.trailingAnchor.constraint(equalTo: openButton.leadingAnchor),
         ])
         KeyFeedback.attach(in: self)
-        showCandidates([], selected: nil, composing: false)
+        showCandidates([], selected: nil, reading: "")
     }
 
     private func cursorKey(_ title: String, offset: Int) -> UIButton {
