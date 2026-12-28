@@ -247,6 +247,15 @@ private struct SetupGuideView: View {
                     .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
                     .padding(.horizontal, 6)
+
+                SectionTitle("標準のキーボードが先に出るとき")
+                step("見分け方: かなのキーボードの左上が「声」なら kakitori、「→」なら iOS 標準です")
+                step("その場で替える: 左下の地球儀のキーを長押しして、kakitori を選ぶ")
+                step("出にくくする: iPhone の 設定 > 一般 > キーボード > キーボード > 編集 で「日本語 - かな」を外す。英語のキーボードは予備に残す")
+                Text("最初に出るキーボードは iOS とアプリが決めるので、kakitori からは選べません。外したキーボードは、同じ画面の「新しいキーボードを追加」で戻せます。パスワードの欄など、標準のキーボードしか使えない欄もあります")
+                    .font(Theme.font(.footnote))
+                    .foregroundStyle(Theme.subtext)
+                    .padding(.horizontal, 6)
             }
             .padding(18)
         }
