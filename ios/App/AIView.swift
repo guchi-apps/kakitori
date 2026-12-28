@@ -56,8 +56,13 @@ struct AIView: View {
             SectionTitle("\(month)の使用量")
             VStack(spacing: 0) {
                 CardRow(title: "回数", divider: false) { Text("\(used.count.formatted())回") }
-                CardRow(title: "入力トークン") { Text(used.input.formatted()) }
-                CardRow(title: "出力トークン") { Text(used.output.formatted()) }
+                CardRow(title: "入力トークン") { Self.tokens(used.input, cost: state.aiInputCostThisMonth) }
+                CardRow(title: "出力トークン") { Self.tokens(used.output, cost: state.aiOutputCostThisMonth) }
+                CardRow(title: "合計") {
+                    Text(Self.dollars(state.aiCostThisMonth))
+                        .font(Theme.font(.body, .bold))
+                        .foregroundStyle(Theme.ink)
+                }
             }
             .card(padding: 2)
             SectionNote("トークン数と単価から計算した目安です。時間切れや中断で結果を受け取れなかった分は含みません。正確な請求額は Claude Console で確認してください。")
@@ -66,7 +71,16 @@ struct AIView: View {
         .onAppear { state.refreshAIUsage() }
     }
 
-    private static func dollars(_ value: Double) -> String {
+    /// トークン数の下に、その分の金額を添える
+    private static func tokens(_ count: Int, cost: Double) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(count.formatted())
+            Text(dollars(cost)).font(Theme.font(.footnote))
+        }
+        .padding(.vertical, 4)
+    }
+
+    fileprivate static func dollars(_ value: Double) -> String {
         value > 0 && value < 0.01 ? "$0.01未満" : String(format: "$%.2f", value)
     }
 
@@ -83,8 +97,19 @@ private struct DailyTokensCard: View {
     var body: some View {
         let most = max(1, days.map(\.tokens).max() ?? 1)
         let total = days.reduce(0) { $0 + $1.tokens }
+        let totalTokens = "7日間で \(Self.short(total))トークン"
+        let totalCost = AIView.dollars(days.reduce(0) { $0 + $1.cost })
         VStack(alignment: .leading, spacing: 10) {
-            CardLabel(title: "1日ごとの使用量", detail: "7日間で \(Self.short(total))トークン")
+            // 1 行に収まらない幅や文字の大きさでは、合計を見出しの下へ送る
+            ViewThatFits(in: .horizontal) {
+                CardLabel(title: "1日ごとの使用量", detail: "\(totalTokens) ・ \(totalCost)")
+                VStack(alignment: .leading, spacing: 2) {
+                    CardLabel(title: "1日ごとの使用量", detail: nil)
+                    Text("\(totalTokens) ・ \(totalCost)")
+                        .font(Theme.font(.footnote))
+                        .foregroundStyle(Theme.subtext)
+                }
+            }
             HStack(alignment: .bottom, spacing: 10) {
                 ForEach(days) { day in
                     let isToday = Calendar.current.isDateInToday(day.date)
@@ -93,6 +118,12 @@ private struct DailyTokensCard: View {
                             .font(Theme.font(.caption2))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
+                        if day.tokens > 0 {
+                            Text(Self.shortDollars(day.cost))
+                                .font(Theme.font(.caption2, .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                        }
                         RoundedRectangle(cornerRadius: 6)
                             .fill(isToday ? Theme.accent : Theme.muted)
                             .frame(height: max(4, 56 * CGFloat(day.tokens) / CGFloat(most)))
@@ -102,11 +133,16 @@ private struct DailyTokensCard: View {
                     .foregroundStyle(isToday ? Theme.ink : Theme.subtext)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(DateText.day(day.date))、\(day.tokens)トークン")
+                    .accessibilityLabel("\(DateText.day(day.date))、\(day.tokens)トークン、\(AIView.dollars(day.cost))")
                 }
             }
         }
         .card()
+    }
+
+    /// 棒の上は幅が狭いので、少額は記号で書く
+    private static func shortDollars(_ value: Double) -> String {
+        value < 0.01 ? "<$0.01" : AIView.dollars(value)
     }
 
     /// 9,800 や 1.5万
