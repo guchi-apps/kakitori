@@ -183,7 +183,7 @@ public class GpuGuardTests : IDisposable
     [Fact]
     public void 声の大きさは無音が0で大きい音が1()
     {
-        Assert.Equal(0, Audio.Level([]));
+        Assert.Equal(0, Audio.Level(Array.Empty<byte>()));
         Assert.Equal(0, Audio.Level(new byte[3200]));
         // 振幅が約半分の矩形波
         var loud = Enumerable.Range(0, 1600).SelectMany(_ => new byte[] { 0x00, 0x40 }).ToArray();

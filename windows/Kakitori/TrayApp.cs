@@ -215,7 +215,7 @@ internal sealed class TrayApp : ApplicationContext
         main.ShowMessage(null);
         recording.Restart();
         var showText = Settings.LivePreview;
-        status.ShowRecording($"{HotkeyName} で終了", () => recorder.Level, showText);
+        status.ShowRecording($"{choice.Title} で終了", () => recorder.Level, showText);
         ShowRecording();
         meter.Start();
         limit.Start();
