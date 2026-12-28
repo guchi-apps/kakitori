@@ -87,5 +87,6 @@ enum AIUsage {
         if let data = try? JSONEncoder().encode(all) {
             AppGroup.defaults?.set(data, forKey: writingKey)
         }
+        AIUsageSender.schedule()
     }
 }
