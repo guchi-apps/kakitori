@@ -159,7 +159,7 @@ private struct UsageSendView: View {
                     Text(message).foregroundStyle(Theme.danger)
                 }
             } footer: {
-                Text("1Password の「aide」の項目にある kakitori-usage-token を貼ります。この iPhone のキーチェーンに保存し、画面やログには出しません。このトークンでできるのは使用量の書き込みだけです。\n保存すると、整形を使った後と本体アプリを開いたときに送ります。過去の分は60日前まで送ります。")
+                Text("1Password の保管庫「apps」の項目「aide」にある kakitori-usage-token を貼ります。この iPhone のキーチェーンに保存し、画面やログには出しません。このトークンでできるのは使用量の書き込みだけです。\n保存すると、整形を使った後と本体アプリを開いたときに送ります。過去の分は60日前まで送ります。")
                     .font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
