@@ -8,7 +8,9 @@ $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\kakitori.lnk"
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B7C52-3D0A-4F6B-9A37-58C2D4E9F013}_is1"
 $settings = "$env:APPDATA\kakitori\mode.txt"
-$model = "$env:LOCALAPPDATA\kakitori\models\test.bin"
+$local = "$env:LOCALAPPDATA\kakitori"
+# アプリが使う名前で仮のモデルを置き、本物（約574MB）の取得を始めさせない（SpeechModel.Default と同じ名前）
+$model = "$local\models\ggml-large-v3-turbo-q5_0.bin"
 
 function Assert([bool]$condition, [string]$what) {
     if (-not $condition) { throw "NG: $what" }
@@ -28,6 +30,8 @@ function StartApp {
             $handle.Dispose()
             Start-Sleep 1
             Assert (-not $process.HasExited) "kakitori が起動した"
+            # 仮のモデルの名前がアプリと食い違うと、取得が始まって .part ができる
+            Assert (-not (Test-Path "$local\models\*.part")) "認識モデルの取得が始まっていない"
             return $process
         }
         Start-Sleep -Milliseconds 200
@@ -50,6 +54,8 @@ Write-Host "--- 起動中に上書きする"
 New-Item (Split-Path $settings), (Split-Path $model) -ItemType Directory -Force | Out-Null
 Set-Content $settings "Memo" -NoNewline
 Set-Content $model "model" -NoNewline
+# ランナーでは GPU のドライバーに触らない
+Set-Content "$local\gpu-off" "" -NoNewline
 Remove-ItemProperty $runKey kakitori
 $process = StartApp
 Run $Setup @("/LOG=update.log")
