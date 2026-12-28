@@ -9,11 +9,28 @@ struct KanaCandidate {
 }
 
 /// 入力中の読みと変換候補。入力欄への反映は `KeyboardViewController` が行う。
-/// 変換は端末内だけで行い、学習はしない（打った文をどこにも残さない）
+/// 変換は端末内だけで行い、学習はしない（打った文をどこにも残さない）。
+/// 前の文に合わせる設定のときは、端末内のニューラル変換（zenz）も使う（#248）
 @MainActor
 final class KanaComposer {
     /// 打っている途中の文字列を変換後の表記で出し、前の文節から自動で確定する（ライブ変換。#204）
     var isLive = true
+    /// 前の文に合わせるニューラル変換の重み。替えたら読み込んだ分を手放す
+    var neuralModel = NeuralKanaModel.off {
+        didSet {
+            guard neuralModel != oldValue else { return }
+            reportedFallback = false
+            if zenzLoaded { unloadConverter() }
+        }
+    }
+    /// 変換に渡すカーソルの前の文。確定した文字を足していく。nil は渡さない（パスワードの欄）
+    private var context: String?
+    private var zenzLoaded = false
+    private var reportedFallback = false
+    /// メモリの警告を受けたら、このプロセスでは辞書だけで変換する
+    private static var memoryWarned = false
+    /// 前の文のうち変換に使う長さ（ライブラリの既定と同じ）
+    static let contextLength = 40
     private var composing = ComposingText()
     private(set) var candidates: [KanaCandidate] = []
     /// 「次候補」で選んでいる候補
@@ -35,6 +52,11 @@ final class KanaComposer {
         static let remainingLength = 8
         /// 先頭の文節が、この打鍵数だけ続けて同じなら確定する
         static let stableCount = 4
+    }
+
+    /// 打ち始めに、カーソルの前の文を受け取る
+    func setContext(_ text: String?) {
+        context = text.map { String($0.suffix(Self.contextLength)) }
     }
 
     var isEmpty: Bool { composing.isEmpty }
@@ -88,6 +110,7 @@ final class KanaComposer {
             head = nil
             composing = ComposingText()
             update()
+            appendContext(candidate.text)
             return candidate.text
         }
         return commit(converted)
@@ -97,6 +120,8 @@ final class KanaComposer {
         head = nil
         converter?.setCompletedData(candidate)
         composing = remainder(after: candidate)
+        // 余った読みは、確定した文字を前の文に含めて変換し直す
+        appendContext(candidate.text)
         update()
         return candidate.text
     }
@@ -113,7 +138,24 @@ final class KanaComposer {
 
     /// メモリが足りないとき。次にかなを打ったら読み込み直す
     func releaseConverter() {
-        if isEmpty { converter = nil }
+        if isEmpty { unloadConverter() }
+    }
+
+    /// iOS のメモリの警告。ニューラル変換を使っていたら、入力中でも手放して辞書だけに戻す
+    func handleMemoryWarning() {
+        guard zenzLoaded else { return releaseConverter() }
+        Self.memoryWarned = true
+        unloadConverter()
+        SharedLog.add("zenz", "メモリの警告で辞書だけに戻す（\(MemoryUsage.summary)）")
+    }
+
+    private func unloadConverter() {
+        converter = nil
+        zenzLoaded = false
+    }
+
+    private func appendContext(_ text: String) {
+        setContext(context.map { $0 + text })
     }
 
     private func insert(_ text: String) {
@@ -155,7 +197,7 @@ final class KanaComposer {
         self.converter = converter
         var seen = Set<String>()
         let own = (registered[reading] ?? []).map { KanaCandidate(text: $0, converted: nil) }
-        let results = converter.requestCandidates(composing, options: Self.options).mainResults
+        let results = convert(with: converter)
         candidates = (own + results.map { KanaCandidate(text: $0.text, converted: $0) })
             .filter { seen.insert($0.text).inserted }
         // 1 文字のうちは漢字にしない。予測（読みより長い）や一部だけの候補は出さない
@@ -182,7 +224,53 @@ final class KanaComposer {
         candidates.insert(contentsOf: added, at: ownCount)
     }
 
-    private static let options: ConvertRequestOptions = {
+    private func convert(with converter: KanaKanjiConverter) -> [Candidate] {
+        guard let weight = availableWeight() else {
+            return converter.requestCandidates(composing, options: Self.options(weight: nil, context: nil)).mainResults
+        }
+        let options = Self.options(weight: weight, context: context)
+        if zenzLoaded { return converter.requestCandidates(composing, options: options).mainResults }
+        // 読み込みの途中で iOS に止められると例外も出ないので、印を置いてから読み込む
+        SharedLog.add("zenz", "\(neuralModel.rawValue) を読み込む（\(MemoryUsage.summary)）")
+        NeuralKanaModel.crashed = neuralModel
+        CFPreferencesAppSynchronize(AppGroup.id as CFString)
+        let results = converter.requestCandidates(composing, options: options).mainResults
+        NeuralKanaModel.crashed = nil
+        zenzLoaded = true
+        // 読み込めなかったときは、ライブラリが辞書だけで変換する
+        let loaded = converter.zenzStatus == "load \(weight.absoluteString)"
+        SharedLog.add("zenz", "\(loaded ? "読み込んで変換した" : "読み込みに失敗した")（\(MemoryUsage.summary)）")
+        return results
+    }
+
+    /// ニューラル変換を使うときの重み。辞書だけで変換するときは nil
+    private func availableWeight() -> URL? {
+        // 1 文字のうちは漢字にしないので使わない（辞書を先に読み込み、空きはその後で見る）
+        guard neuralModel != .off, !Self.memoryWarned, reading.count > 1 else { return nil }
+        if !zenzLoaded, NeuralKanaModel.crashed == neuralModel {
+            reportOnce("前回 \(neuralModel.rawValue) の読み込みの途中で止まったので辞書だけで変換")
+            return nil
+        }
+        guard let weight = Bundle.main.url(forResource: "zenz-\(neuralModel.rawValue)", withExtension: "gguf")
+        else { return nil }
+        guard !zenzLoaded else { return weight }
+        // 読み込む前に要る空き（MB）。M1 の Mac で測った増加からの仮の値
+        let required = neuralModel == .small ? 50 : 40
+        guard MemoryUsage.available >= required else {
+            reportOnce("空きが \(required) MB 未満なので辞書だけで変換（\(MemoryUsage.summary)）")
+            return nil
+        }
+        return weight
+    }
+
+    /// 打鍵のたびに同じ理由を残さない
+    private func reportOnce(_ message: String) {
+        guard !reportedFallback else { return }
+        reportedFallback = true
+        SharedLog.add("zenz", message)
+    }
+
+    private static func options(weight: URL?, context: String?) -> ConvertRequestOptions {
         // 学習しないので書き込まないが、指定は必須
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return ConvertRequestOptions(
@@ -195,9 +283,13 @@ final class KanaComposer {
             sharedContainerURL: directory,
             textReplacer: .empty,
             specialCandidateProviders: nil,
+            zenzaiMode: weight.map {
+                .on(weight: $0, inferenceLimit: 10, personalizationMode: nil,
+                    versionDependentMode: .v3(.init(leftSideContext: context)))
+            } ?? .off,
             metadata: .init(versionString: "kakitori")
         )
-    }()
+    }
 }
 
 /// 小書き・濁点・半濁点の切り替え。押すたびに次の形へ回る

@@ -149,6 +149,7 @@ final class KeyboardViewController: UIInputViewController {
         session.claim(self, hostView: inputView)
         talkMode = TalkMode.current
         composer.isLive = LiveConversionSetting.isEnabled
+        composer.neuralModel = NeuralKanaModel.current
         notice = nil
         updateCanPolish()
         session.syncAppRecording()
@@ -207,7 +208,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        composer.releaseConverter()
+        composer.handleMemoryWarning()
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
@@ -338,6 +339,8 @@ final class KeyboardViewController: UIInputViewController {
         if composer.isEmpty {
             composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
             composingIsTest = TestTyping.isActive
+            composer.setContext(textDocumentProxy.isSecureTextEntry == true
+                                ? nil : textDocumentProxy.documentContextBeforeInput ?? "")
         }
         if let committed = composer.append(character) { insertCommitted(committed) }
         showComposition()

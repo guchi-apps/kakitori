@@ -418,6 +418,7 @@ final class DictationSession {
         guard phase == .opening else { return }
         let ms = Int((Date().timeIntervalSince(webStartedAt ?? Date())) * 1000)
         SharedLog.add("web", "✅ マイク起動成功（\(ms)ms）")
+        logMemory("録音開始")
         phase = .recording
         owner?.dictationStarted()
         owner?.dictationChanged()
@@ -442,9 +443,16 @@ final class DictationSession {
         if phase == .recording { owner?.dictationHeard(rms: rms) }
     }
 
+    /// ニューラル変換を試している間は、録音と同居したときのメモリも残す（#248）
+    private func logMemory(_ moment: String) {
+        guard NeuralKanaModel.current != .off else { return }
+        SharedLog.add("zenz", "\(moment)（\(MemoryUsage.summary)）")
+    }
+
     private func captureEnded(_ reason: String) {
         SharedLog.add("web", String(format: "⏹ 終了(%@) %.1f秒 rms最大=%.3f",
                                     reason, Double(webSamples) / WebAudioCapture.sampleRate, webPeakRMS))
+        logMemory("録音終了")
         switch phase {
         case .opening:
             // 開ききる前に止めた（長押しが短すぎた・続きを話さず入力する）か、開くのに失敗した

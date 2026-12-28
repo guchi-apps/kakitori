@@ -2,7 +2,7 @@
 """Linux（CI・サブPC）でもできる軽い点検。ビルドの代わりにはならない。
 
 - ios/project.yml が YAML として読め、各ターゲットの sources が実在する
-- 依存の版を固定する ios/Package.resolved が project.yml の exactVersion と合っている
+- 依存の版を固定する ios/Package.resolved が、ローカルパッケージの exact: と合っている
 - 各ターゲットが iPhone 専用（TARGETED_DEVICE_FAMILY はターゲットに書かないと効かない）
 - 取り込んだ MIT ライセンスのコードの出典表記が残っている
 - API キーらしき文字列がソースに入っていない
@@ -42,8 +42,16 @@ for name, target in targets.items():
 pins = {pin["location"]: pin["state"].get("version")
         for pin in json.loads((IOS / "Package.resolved").read_text(encoding="utf-8"))["pins"]}
 for name, package in (spec.get("packages") or {}).items():
-    if pins.get(package.get("url")) != package.get("exactVersion"):
-        errors.append(f"ios/Package.resolved の {name} の版が project.yml の exactVersion と違います")
+    manifest = IOS / package.get("path", "") / "Package.swift"
+    if not package.get("path") or not manifest.is_file():
+        errors.append(f"packages の {name} は、版を固定するローカルパッケージ（path:）にしてください")
+        continue
+    text = manifest.read_text(encoding="utf-8")
+    dependencies = re.findall(r'\.package\(url:\s*"([^"]+)"', text)
+    exact = dict(re.findall(r'\.package\(url:\s*"([^"]+)",\s*exact:\s*"([^"]+)"', text))
+    for url in dependencies:
+        if url not in exact or pins.get(url) != exact[url]:
+            errors.append(f"ios/Package.resolved の版が {name} の Package.swift の exact: と違います: {url}")
 
 capture = IOS / "Keyboard" / "WebAudioCapture.swift"
 if capture.exists() and "stephancill/ios-keyboard-dictation" not in capture.read_text(encoding="utf-8"):

@@ -12,7 +12,8 @@ struct SettingsView: View {
             ScreenHeader(title: "設定")
         } content: {
             SectionTitle("話し方")
-            TalkModePicker(selection: $state.talkMode)
+            CapsulePicker(selection: $state.talkMode,
+                          options: [(.tap, "タップで開始・停止"), (.hold, "長押しで話す")])
                 .card(padding: 12)
             SectionNote("キーボードを次に開いたときから反映されます")
 
@@ -22,6 +23,13 @@ struct SettingsView: View {
             }
             .card(padding: 2)
             SectionNote("打っている途中から漢字に変換して出し、長く打つと前の文節から自動で確定します。変換は端末内だけで行います")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("前の文に合わせる（試験中）").font(Theme.font(.body))
+                CapsulePicker(selection: $state.neuralKanaModel,
+                              options: [(.off, "オフ"), (.xsmall, "xsmall"), (.small, "small")])
+            }
+            .card(padding: 12)
+            SectionNote("カーソルの前の文を使って漢字を選びます。端末内だけで行い、外へは送りません。small の方が正確で、メモリを多く使います。キーボードが落ちるときはオフにしてください。読み込みの途中で止まった方は、選び直すまで使いません")
 
             SectionTitle("移動中も録音")
             NavigationLink {
@@ -128,23 +136,23 @@ struct SettingsView: View {
     }
 }
 
-/// 山吹の 2 択
-private struct TalkModePicker: View {
-    @Binding var selection: TalkMode
+/// 選択肢を横に並べて 1 つを選ぶ
+private struct CapsulePicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
 
     var body: some View {
         HStack(spacing: 0) {
-            option(.tap, "タップで開始・停止")
-            option(.hold, "長押しで話す")
+            ForEach(options, id: \.value) { option($0.value, $0.title) }
         }
         .padding(3)
         .background(Theme.muted, in: .capsule)
     }
 
-    private func option(_ mode: TalkMode, _ title: String) -> some View {
-        let selected = selection == mode
+    private func option(_ value: Value, _ title: String) -> some View {
+        let selected = selection == value
         return Button {
-            selection = mode
+            selection = value
         } label: {
             Text(title)
                 .font(Theme.font(.subheadline, selected ? .bold : .regular))
