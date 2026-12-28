@@ -147,6 +147,7 @@ final class KeyboardViewController: UIInputViewController {
         notice = nil
         updateCanPolish()
         session.syncAppRecording()
+        archiveHeldDraft()
         copyable = LastInput.load()
         didCopy = false
         // 本体アプリの「準備」に、キーボードを追加済み（フルアクセスあり）と出すための印
@@ -597,6 +598,7 @@ final class KeyboardViewController: UIInputViewController {
             $0.mode = polishMode
             $0.savedAt = Date()
         }
+        DictationDraft.archive(draftID)
         lastInserted = nil
         restorableRaw = nil
         didCopy = false
@@ -614,9 +616,11 @@ final class KeyboardViewController: UIInputViewController {
         stopDeletingAll()
         SharedLog.add("web", "📝 入力（\(text.count)文字）")
         lastContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
+        // 本体アプリの履歴とホームの集計に使う。取り消しても、長い文を入れる途中で拡張が落ちても後から拾えるよう、入れる前に残す
+        let draft = DictationDraft.current
+        lastHistoryID = isTest ? nil
+            : InputHistory.record(text: text, raw: raw, held: draft?.id == draftID ? draft?.historyID : nil)
         if !text.isEmpty { textDocumentProxy.insertText(text) }
-        // 本体アプリの履歴とホームの集計に使う。取り消しても後から拾えるよう、ここで残す
-        lastHistoryID = isTest ? nil : InputHistory.record(text: text, raw: raw)
         if lastHistoryID != nil {
             // 本体アプリを開かなくても、よく使う語が次の音声入力から効くようにする。履歴を全部読むので裏で行う
             Task.detached(priority: .utility) {
@@ -665,6 +669,8 @@ final class KeyboardViewController: UIInputViewController {
         guard let original = editable, original.count <= TextPolisher.editLimit else { return render() }
         // 指示の後に、前の聞き取りを自動で再開しない
         wantsResume = false
+        // アプリが選択の全文を返しているかを、実機で見分けるための記録。本文は残さない
+        SharedLog.add("edit", "声で直す（選択\(original.count)文字）")
         startRecording(editing: Edit(original: original, target: currentTarget(), isTest: TestTyping.isActive))
     }
 
@@ -774,6 +780,7 @@ final class KeyboardViewController: UIInputViewController {
         // 期限切れで何も無ければ、表示を合わせ直すだけ
         guard hasFullAccess, let text = copyText else { return render() }
         UIPasteboard.general.string = text
+        if let draft = heldDraft { DictationDraft.update(draft.id) { $0.isCopied = true } }
         didCopy = true
         notice = "コピーしました。欄をタップして貼り付けてください"
         render()
@@ -791,7 +798,9 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func undoTapped() {
         stopDeletingAll()
         if edit != nil { return cancelEdit(notice: "やめました。文は変えていません") }
-        if heldDraft != nil {
+        if let draft = heldDraft {
+            // コピーして使った文は、破棄しても履歴に残す
+            if let id = draft.historyID, draft.isCopied != true { InputHistory.delete(id) }
             DictationDraft.remove()
             // 破棄した後に、それより前の文をコピーの対象に戻さない
             copyable = nil
@@ -820,6 +829,12 @@ final class KeyboardViewController: UIInputViewController {
     private var heldDraft: DictationDraft? {
         guard let draft = DictationDraft.current, !draft.raw.isEmpty else { return nil }
         return draft
+    }
+
+    /// 録音中に拡張が落ちたときなど、履歴へ写す前に終わった文を拾う（#231）。録音中の文は、終わったときに写す
+    private func archiveHeldDraft() {
+        guard phase == .idle, let draft = heldDraft else { return }
+        DictationDraft.archive(draft.id)
     }
 
     /// 直前に入力した文を整えたのと別のモードを選んでいて、入れ直せる
@@ -1319,6 +1334,7 @@ extension KeyboardViewController: DictationSessionOwner {
         updateCanPolish()
         selection = readSelection()
         session.syncAppRecording()
+        archiveHeldDraft()
         render()
         appearedAt = Date()
         wantsResume = true

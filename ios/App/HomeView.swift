@@ -240,7 +240,7 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
+            Text("話した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。入力しないまま終わった文も「未入力」として残ります。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
                 .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
@@ -332,6 +332,9 @@ struct EntryText: View {
                 HStack(spacing: 10) {
                     Text(DateText.time(entry.date))
                     Text("\(entry.text.count)文字")
+                    if entry.isHeld == true {
+                        Text("未入力").font(Theme.font(.caption, .bold)).foregroundStyle(Theme.danger)
+                    }
                     if entry.raw != nil {
                         Text("修正あり").font(Theme.font(.caption, .bold)).foregroundStyle(Theme.tint)
                     }

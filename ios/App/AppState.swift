@@ -113,7 +113,7 @@ final class AppState {
     // MARK: - 履歴
 
     func delete(_ entry: HistoryEntry) {
-        InputHistory.delete(entry)
+        InputHistory.delete(entry.id)
         entries.removeAll { $0.id == entry.id }
         refreshDictionary()
     }
@@ -230,7 +230,7 @@ final class AppState {
 
     /// 今日入力した文（古い順）
     var todayEntries: [HistoryEntry] {
-        entries.filter { Calendar.current.isDateInToday($0.date) }.reversed()
+        entries.filter { $0.isHeld != true && Calendar.current.isDateInToday($0.date) }.reversed()
     }
 
     // MARK: - AI の使用量
