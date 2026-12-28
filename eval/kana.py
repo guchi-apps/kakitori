@@ -7,6 +7,7 @@
   TYPESAFE_API_KEY=... python3 eval/kana.py jev DIR/dict.jsonl --out DIR   # 候補から jev に選ばせる
   python3 eval/kana.py report DIR/*.jsonl                                  # 手段ごとの正解率と時間
   python3 eval/kana.py threshold DIR/typo.jsonl                            # AI を使わず辞書の点数だけで直す場合
+  python3 eval/kana.py corrections DIR/fix.jsonl                           # アプリと同じ直し方の結果
 
 キーは環境変数から読むだけで、出力にもファイルにも書かない。
 """
@@ -123,9 +124,30 @@ def threshold(path, cases):
         print(f"| {limit} | {fixed}/{len(typos)} | {wrong}/{len(typos)} | {broken}/{len(cases) - len(typos)} |")
 
 
+def corrections(path, cases):
+    """アプリと同じ直し方（`kana-bench fix`）が、直した文をいつ出したか"""
+    rows = {r["id"]: r for r in run.load_cases(path)}
+    typos = [c for c in cases if c["input"] != c["reading"]]
+    fixed = wrong = broken = 0
+    for case in cases:
+        row = rows[case["id"]]
+        if not row["edited"][0]:
+            continue
+        right = run.loose(row["output"]) in {run.loose(a) for a in (case["expected"], *case["accept"])}
+        if case not in typos:
+            broken += 1
+        elif right:
+            fixed += 1
+        else:
+            wrong += 1
+        print(f"- {case['id']}: {case['input']} → {row['output']}" + ("" if right and case in typos else "（誤り）"))
+    print(f"直せた {fixed}/{len(typos)}・別の文を出した {wrong}/{len(typos)}・"
+          f"正しく打った文に出した {broken}/{len(cases) - len(typos)}")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["claude", "jev", "report", "threshold"])
+    parser.add_argument("command", choices=["claude", "jev", "report", "threshold", "corrections"])
     parser.add_argument("paths", nargs="*", type=pathlib.Path)
     parser.add_argument("--models", nargs="+", default=["sonnet-cli", "haiku-cli"])
     parser.add_argument("--repeat", type=int, default=1)
@@ -135,6 +157,8 @@ def main():
     cases = run.load_cases(CASES)
     if args.command == "report":
         return report(args.paths, cases)
+    if args.command == "corrections":
+        return corrections(args.paths[0], cases)
     if args.command == "threshold":
         return threshold(args.paths[0], cases)
     args.out.mkdir(parents=True, exist_ok=True)
