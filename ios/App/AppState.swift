@@ -14,6 +14,8 @@ struct DayPoint: Identifiable {
 struct AIDayPoint: Identifiable {
     let date: Date
     let tokens: Int
+    /// 利用料の目安（ドル）
+    let cost: Double
     var id: Date { date }
 }
 
@@ -267,14 +269,30 @@ final class AppState {
 
     /// 今月の利用料の目安（ドル）
     var aiCostThisMonth: Double {
-        AIModel.all.reduce(0) { $0 + $1.cost(of: aiThisMonth[$1.id] ?? AITokens()) }
+        aiCost(aiThisMonth) { $0.cost(of: $1) }
+    }
+
+    /// 今月の利用料のうち入力の分
+    var aiInputCostThisMonth: Double {
+        aiCost(aiThisMonth) { $0.inputCost(of: $1) }
+    }
+
+    /// 今月の利用料のうち出力の分
+    var aiOutputCostThisMonth: Double {
+        aiCost(aiThisMonth) { $0.outputCost(of: $1) }
+    }
+
+    /// モデルごとの単価を掛けて足す
+    private func aiCost(_ used: [String: AITokens], _ cost: (AIModel, AITokens) -> Double) -> Double {
+        AIModel.all.reduce(0) { $0 + cost($1, used[$1.id] ?? AITokens()) }
     }
 
     /// 今日を最後にした 7 日分（古い順）
     var aiLastSevenDays: [AIDayPoint] {
         lastSevenDates.map { date in
             let models = aiUsage[InputHistory.dayKey(for: date)] ?? [:]
-            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total })
+            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total },
+                              cost: aiCost(models) { $0.cost(of: $1) })
         }
     }
 
