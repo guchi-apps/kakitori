@@ -52,13 +52,36 @@ jobs:
       - name: Test
         run: dotnet test windows/Kakitori.Tests
 
-      - name: Publish
-        run: dotnet publish windows/Kakitori -c Release -r win-x64 --self-contained -o publish
+  # テストと並べて動かす。作ったインストーラーを、ランナーで実際に入れて・上書きして・消してみる（#302）
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build installer
+        shell: pwsh
+        run: windows/installer/build.ps1 -Suffix "-dev.$("${{ github.sha }}".Substring(0, 7))"
+
+      - name: Test installer
+        shell: pwsh
+        run: windows/installer/test.ps1 -Setup installer-output/kakitori-setup.exe
+
+      - name: Show installer logs
+        if: failure()
+        shell: pwsh
+        run: Get-Content install.log, update.log -Tail 60 -ErrorAction SilentlyContinue
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: kakitori-windows
-          path: publish
+          path: installer-output/kakitori-setup.exe
           if-no-files-found: error
           retention-days: 30

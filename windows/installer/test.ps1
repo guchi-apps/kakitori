@@ -1,0 +1,74 @@
+# インストーラーを実際に動かして確かめる（CI 用）。
+# 今のユーザーへ入れて消すので、kakitori を使っている PC では実行しない。
+param([Parameter(Mandatory)][string]$Setup)
+$ErrorActionPreference = "Stop"
+
+$app = "$env:LOCALAPPDATA\Programs\kakitori"
+$shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\kakitori.lnk"
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E1B7C52-3D0A-4F6B-9A37-58C2D4E9F013}_is1"
+$settings = "$env:APPDATA\kakitori\mode.txt"
+$model = "$env:LOCALAPPDATA\kakitori\models\test.bin"
+
+function Assert([bool]$condition, [string]$what) {
+    if (-not $condition) { throw "NG: $what" }
+    Write-Host "OK: $what"
+}
+function Run([string]$file, [string[]]$arguments) {
+    $process = Start-Process $file -ArgumentList ($arguments + "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -PassThru
+    if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "NG: $file が終わらない" }
+    Assert ($process.ExitCode -eq 0) "$(Split-Path $file -Leaf) の終了コードが 0（$($process.ExitCode)）"
+}
+function StartupValue { (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).kakitori }
+function StartApp {
+    $process = Start-Process "$app\kakitori.exe" -PassThru
+    for ($i = 0; $i -lt 100; $i++) {
+        $handle = $null
+        if ([System.Threading.EventWaitHandle]::TryOpenExisting("kakitori-quit", [ref]$handle)) {
+            $handle.Dispose()
+            Start-Sleep 1
+            Assert (-not $process.HasExited) "kakitori が起動した"
+            return $process
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "NG: kakitori が起動しない"
+}
+
+if ((Test-Path $app) -or (Test-Path "$env:APPDATA\kakitori") -or (Test-Path "$env:LOCALAPPDATA\kakitori")) {
+    throw "kakitori がすでに入っているので中止する"
+}
+
+Write-Host "--- 新しく入れる"
+Run $Setup @("/LOG=install.log")
+Assert (Test-Path "$app\kakitori.exe") "管理者権限の要らない場所に入った"
+Assert (Test-Path $shortcut) "スタートメニューに出る"
+Assert (Test-Path $uninstallKey) "Windows の設定のアプリ一覧に出る"
+Assert ((StartupValue) -eq "`"$app\kakitori.exe`"") "Windows の起動時に立ち上がる"
+
+Write-Host "--- 起動中に上書きする"
+New-Item (Split-Path $settings), (Split-Path $model) -ItemType Directory -Force | Out-Null
+Set-Content $settings "Memo" -NoNewline
+Set-Content $model "model" -NoNewline
+Remove-ItemProperty $runKey kakitori
+$process = StartApp
+Run $Setup @("/LOG=update.log")
+Assert ($process.WaitForExit(1000)) "起動中の kakitori が終わった"
+Assert ($process.ExitCode -eq 0) "強制終了ではない"
+Assert (Test-Path "$app\kakitori.exe") "上書きできた"
+Assert ($null -eq (StartupValue)) "オフにした自動起動は、更新してもオフのまま"
+Assert ((Get-Content $settings) -eq "Memo") "設定が残る"
+Assert (Test-Path $model) "認識モデルが残る"
+
+Write-Host "--- 起動中にアンインストールする"
+Set-ItemProperty $runKey kakitori "`"$app\kakitori.exe`""
+$process = StartApp
+Run "$app\unins000.exe" @()
+# 本体は一時フォルダへ写ってから消すので、少し待つ
+for ($i = 0; $i -lt 50 -and ((Test-Path $app) -or (Test-Path $uninstallKey)); $i++) { Start-Sleep -Milliseconds 200 }
+Assert ($process.WaitForExit(1000)) "起動中の kakitori が終わった"
+Assert (-not (Test-Path $app)) "アプリのフォルダが消えた"
+Assert (-not (Test-Path $shortcut)) "スタートメニューから消えた"
+Assert (-not (Test-Path $uninstallKey)) "アプリ一覧から消えた"
+Assert ($null -eq (StartupValue)) "自動起動の登録が消えた"
+Assert ((Test-Path $settings) -and (Test-Path $model)) "画面なしのアンインストールでは、設定と認識モデルが残る"
