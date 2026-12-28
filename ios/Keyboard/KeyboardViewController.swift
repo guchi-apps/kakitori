@@ -40,6 +40,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private let keyboardView = KeyboardView()
+    /// 入力ビューの高さ。指示の結果を出す間だけ広げる
+    private var heightConstraint: NSLayoutConstraint?
     private let kanaPad = FlickPadView(kind: .kana)
     private let numberPad = FlickPadView(kind: .number)
     private let alphabetView = AlphabetKeyboardView(kind: .letters)
@@ -1156,6 +1158,8 @@ final class KeyboardViewController: UIInputViewController {
             renderVoice()
         }
         renderBandButtons(selecting: editable != nil && canEdit)
+        // 帯だけを広げると、下のボタンの上下の余白がなくなる
+        heightConstraint?.constant = keyboardView.preferredHeight
     }
 
     /// 文を選んでいるとき
@@ -1360,6 +1364,7 @@ final class KeyboardViewController: UIInputViewController {
         let height = root.heightAnchor.constraint(equalToConstant: KeyboardView.height)
         height.priority = UILayoutPriority(999)
         height.isActive = true
+        heightConstraint = height
 
         let mic = keyboardView.micButton
         mic.addTarget(self, action: #selector(micTouchDown), for: .touchDown)

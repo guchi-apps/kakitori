@@ -46,6 +46,9 @@ final class KeyboardView: UIView {
 
     static let height: CGFloat = 260
 
+    /// この面がいま必要とする高さ。指示の結果を出す間は帯を広げる分だけ高くする（#288）
+    var preferredHeight: CGFloat { resultRow.isHidden ? Self.height : Self.height + Self.resultExtra }
+
     let micButton = UIButton(configuration: .filled())
     /// 「声で指示」。文を選んでいるときと、指示を聞き取っている間だけ出す（#198）
     let editButton = UIButton(configuration: .filled())
