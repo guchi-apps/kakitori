@@ -10,14 +10,21 @@ internal sealed class Recorder
     private MemoryStream buffer = new();
     private TaskCompletionSource<Exception?> stopped = new();
 
+    private volatile float level;
+
+    /// <summary>録音中の直近の声の大きさ（0〜1）</summary>
+    public float Level => level;
+
     public void Start()
     {
+        level = 0;
         var device = new WaveIn { WaveFormat = new WaveFormat(Audio.SampleRate, 16, 1) };
         var data = new MemoryStream();
         var done = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
         device.DataAvailable += (_, e) =>
         {
             lock (data) data.Write(e.Buffer, 0, e.BytesRecorded);
+            level = Audio.Level(e.Buffer.AsSpan(0, e.BytesRecorded));
         };
         device.RecordingStopped += (_, e) => done.TrySetResult(e.Exception);
         try

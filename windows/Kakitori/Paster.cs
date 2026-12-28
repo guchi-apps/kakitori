@@ -7,6 +7,12 @@ internal static class Paster
 {
     public static IntPtr ForegroundWindow => GetForegroundWindow();
 
+    public static bool IsOwnWindow(IntPtr window)
+    {
+        GetWindowThreadProcessId(window, out var process);
+        return process == Environment.ProcessId;
+    }
+
     /// <summary>
     /// 貼り付け先が target から変わっていたら、貼らずにクリップボードへ残して false を返す。
     /// 貼った後は、元の文字を戻す（文字以外は戻せない）。管理者権限の画面には届かない。
@@ -103,6 +109,7 @@ internal static class Paster
 
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
 }

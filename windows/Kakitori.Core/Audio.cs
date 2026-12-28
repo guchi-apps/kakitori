@@ -17,6 +17,17 @@ public static class Audio
         return samples;
     }
 
+    /// <summary>画面の目盛りに使う声の大きさ。-50 dB 以下を 0、-10 dB 以上を 1 とする</summary>
+    public static float Level(ReadOnlySpan<byte> pcm)
+    {
+        var samples = ToSamples(pcm);
+        if (samples.Length == 0) return 0;
+        var sum = 0.0;
+        foreach (var sample in samples) sum += sample * sample;
+        var decibels = 10 * Math.Log10(sum / samples.Length);
+        return (float)Math.Clamp((decibels + 50) / 40, 0, 1);
+    }
+
     /// <summary>無音を認識にかけると、話していない文が作られるので、先に調べる</summary>
     public static bool HasSpeech(ReadOnlySpan<float> samples)
     {
