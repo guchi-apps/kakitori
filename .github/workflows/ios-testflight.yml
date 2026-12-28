@@ -241,7 +241,8 @@ jobs:
           git push origin "v${VERSION}"
           gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" --generate-notes
 
-  # Windows 版のインストーラー（#302）。iOS の配布を待たせず、失敗しても止めない
+  # Windows 版のインストーラー（#302）。iOS の配布は待たせず、止めもしない。
+  # ただし失敗に気づけるように、この2つのジョブが失敗すると実行全体は失敗になる（iOS の結果は testflight ジョブで見る）
   windows:
     name: Windows 版のインストーラーを作る
     needs: detect
