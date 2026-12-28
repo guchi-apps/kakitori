@@ -10,7 +10,7 @@ public sealed record PolishResult(string Text, string? Notice = null);
 
 /// <summary>
 /// 認識結果を Claude API で整える。リクエストの形と打ち切り時間は iOS 版の TextPolisher.swift と同じ。
-/// 認識結果・整形結果・API キーは、ログにもエラーにも含めない。
+/// 認識結果・整形結果・単語・API キーは、ログにもエラーにも含めない。
 /// </summary>
 public sealed class ClaudePolisher(HttpClient client)
 {
@@ -22,7 +22,8 @@ public sealed class ClaudePolisher(HttpClient client)
     public static TimeSpan TimeLimit(int characters) =>
         TimeSpan.FromSeconds(Math.Clamp(3 + (characters - 200) / 100.0, 3, 15));
 
-    public async Task<PolishResult> PolishAsync(string transcript, PolishMode mode, string? apiKey,
+    public async Task<PolishResult> PolishAsync(string transcript, PolishMode mode, IReadOnlyList<DictionaryWord> words,
+                                                string? apiKey,
                                                 CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(apiKey)) return new(transcript, "APIキーが未設定のため");
@@ -38,7 +39,7 @@ public sealed class ClaudePolisher(HttpClient client)
                 model = Model,
                 max_tokens = MaxTokens,
                 output_config = new { effort = "low" },
-                system = mode.Prompt(),
+                system = mode.Prompt() + WordDictionary.PromptSection(words),
                 messages = new[] { new { role = "user", content = $"<transcript>{transcript}</transcript>" } },
             });
             using var response = await client.SendAsync(request, timeout.Token);

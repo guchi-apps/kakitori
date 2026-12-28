@@ -78,11 +78,12 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - 工程ごとの時間は `%LOCALAPPDATA%\kakitori\timings.txt`（`TimingLog.cs`）。文は書かない
 - `Kakitori.Tests/` — Core のテスト
 - 文字起こしは PC 内の Whisper（large-v3-turbo の量子化版。版と SHA-256 を固定して初回に取得）。音声は外へ送らない
-- API キーは DPAPI で暗号化して `%APPDATA%\kakitori` に置く。認識結果と整形結果はファイルにもログにも残さない
+- API キーは DPAPI で暗号化して `%APPDATA%\kakitori` に置く。認識結果と整形結果は、履歴のほかにはファイルにもログにも残さない
+- 履歴（`Kakitori.Core/History.cs`。1件1ファイル、500件まで、初期値オン）と単語帳（`WordDictionary.cs`。100語まで）も DPAPI で暗号化する（#283）。履歴は外部へ送らない。単語は整形のたびに API へ送る。置き換えの決まりと整形の指示の文面は iOS 版（`WordDictionary.apply`・`TextPolisher.dictionarySection`）に合わせ、変えるときは両方直す。固有名詞の自動登録と日ごとの集計は無い。画面（`HistoryForm.cs`・`DictionaryForm.cs`）は実機で未確認
 - CI のジョブは `ci.yml` に置く（自動マージ前の CI 待ちと自動修復は「CI」だけを見る）
 - `installer/` — インストーラー（Inno Setup。GitHub のランナーに入っているものを使う。#302）。`build.ps1` が発行と作成、`test.ps1` が CI での導入・起動中の上書き・アンインストールの確認。管理者権限なしで `%LOCALAPPDATA%\Programs\kakitori` へ入れる。`AppId` は変えない（更新にならず、別のアプリとして入る）。起動中のアプリは、名前付きイベント `kakitori-quit` で終了を頼み、ミューテックス `kakitori-single-instance` が消えるのを待つ（名前は `Program.cs` と揃える）。自動起動は `HKCU` の `Run`（`Startup.cs` と同じ値）で、更新では変えない。署名はしない
 - 配布: 版は `version.json`（iOS と共通）。公開すると `ios-testflight.yml` が `v<版>` の Release に `kakitori-setup.exe` を付ける（Release は TestFlight の配布が成功したときにできるので、失敗すると Windows 版も付かない）。develop の版は CI の成果物 `kakitori-windows`（30日で消える）
-- まだ無いもの: 履歴、単語帳、ChatGPT のプランの枠、選んだ文への声の指示、話しながら直す
+- まだ無いもの: 単語の自動登録、ChatGPT のプランの枠、選んだ文への声の指示、話しながら直す
 
 ## 音声認識は端末内だけ
 
