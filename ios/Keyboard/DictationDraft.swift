@@ -1,7 +1,8 @@
 import Foundation
 
 /// 聞き取って、まだ入力していない文。キーボードの画面は開き直すたびに作り直されうるので、拡張の中のファイルに保存する。
-/// 本文は端末の外へ出さず、ログにも残さない。入力か破棄で消し、放置したものは `lifetime` を過ぎた次の読み出しで消す
+/// 本文は端末の外へ出さず、ログにも残さない。入力か破棄で消し、放置したものは `lifetime` を過ぎた次の読み出しで消す。
+/// 入力されなくても履歴で拾えるように、録音が終わったとき・画面を出したとき・期限切れで消す前に `archive` で履歴へ写す（#231）
 struct DictationDraft: Codable {
     /// この時間内に開き直せば、聞き取りを自動で再開する
     static let resumeLimit: TimeInterval = 5 * 60
@@ -20,6 +21,10 @@ struct DictationDraft: Codable {
     /// ボタンで止めていない。開き直したら聞き取りを再開する
     var isListening = true
     var savedAt = Date()
+    /// 履歴に写した記録の ID。入力したときに同じ記録を書き換え、破棄したら消す
+    var historyID: UUID?
+    /// 「コピー」で取り出した。使った文なので、破棄しても履歴からは消さない
+    var isCopied: Bool?
 
     var canResume: Bool {
         isListening && Date().timeIntervalSince(savedAt) < Self.resumeLimit
@@ -29,10 +34,25 @@ struct DictationDraft: Codable {
         guard let url = fileURL, let data = try? Data(contentsOf: url),
               let draft = try? JSONDecoder().decode(DictationDraft.self, from: data) else { return nil }
         guard Date().timeIntervalSince(draft.savedAt) < lifetime else {
+            _ = draft.addToHistory()
             remove()
             return nil
         }
         return draft
+    }
+
+    /// 保存されているのが `id` の録音の文のときだけ、履歴へ写す
+    static func archive(_ id: UUID?) {
+        guard let draft = current, draft.id == id, let historyID = draft.addToHistory(),
+              historyID != draft.historyID else { return }
+        update(id) { $0.historyID = historyID }
+    }
+
+    /// 試し書きの文は残さない。入力するときと同じく、整形していない文は単語帳で直す
+    private func addToHistory() -> UUID? {
+        guard !isTest, !raw.isEmpty else { return nil }
+        return InputHistory.hold(historyID, text: text ?? WordDictionary.apply(raw, words: WordDictionary.words),
+                                 raw: raw, at: savedAt)
     }
 
     func save() {

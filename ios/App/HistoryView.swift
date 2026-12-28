@@ -28,7 +28,7 @@ struct HistoryView: View {
                             .font(Theme.font(.headline, .bold))
                             .foregroundStyle(Theme.ink)
                         Spacer()
-                        Text("\(group.entries.reduce(0) { $0 + $1.text.count }.formatted())文字")
+                        Text("\(InputHistory.enteredTexts(in: group.entries).reduce(0) { $0 + $1.count }.formatted())文字")
                             .font(Theme.font(.footnote))
                             .foregroundStyle(Theme.subtext)
                     }

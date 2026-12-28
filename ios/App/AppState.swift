@@ -113,7 +113,7 @@ final class AppState {
     // MARK: - 履歴
 
     func delete(_ entry: HistoryEntry) {
-        InputHistory.delete(entry)
+        InputHistory.delete(entry.id)
         entries.removeAll { $0.id == entry.id }
         refreshDictionary()
     }
@@ -131,7 +131,7 @@ final class AppState {
     func refreshDictionary() {
         words = WordDictionary.words
         dismissedWords = WordDictionary.dismissed
-        let texts = entries.map(\.text)
+        let texts = InputHistory.enteredTexts(in: entries)
         WordDictionary.refreshAutoWords(from: texts)
         autoWords = WordDictionary.autoWords
         let typed = TypedWords.counts
@@ -148,7 +148,7 @@ final class AppState {
     /// 案内を確認する前と整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
     private func judgeWords() {
         guard !isJudgingWords, wordSendNoticeSeen, polishEnabled, let apiKey = APIKeyStore.read() else { return }
-        let unjudged = WordDictionary.unjudgedWords(in: entries.map(\.text))
+        let unjudged = WordDictionary.unjudgedWords(in: InputHistory.enteredTexts(in: entries))
         guard !unjudged.isEmpty else { return }
         isJudgingWords = true
         Task {
@@ -157,7 +157,7 @@ final class AppState {
             refreshAIUsage()
             guard let proper else { return }
             // 待つ間に履歴を消していたら、その語の判定は残らない
-            WordDictionary.recordVerdicts(unjudged, proper: proper, history: entries.map(\.text))
+            WordDictionary.recordVerdicts(unjudged, proper: proper, history: InputHistory.enteredTexts(in: entries))
             refreshDictionary()
         }
     }
@@ -230,7 +230,7 @@ final class AppState {
 
     /// 今日入力した文（古い順）
     var todayEntries: [HistoryEntry] {
-        entries.filter { Calendar.current.isDateInToday($0.date) }.reversed()
+        entries.filter { $0.isHeld != true && Calendar.current.isDateInToday($0.date) }.reversed()
     }
 
     // MARK: - AI の使用量
