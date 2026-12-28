@@ -251,6 +251,8 @@ final class KeyboardViewController: UIInputViewController {
         alphabetView.isHidden = face != .alphabet
         if face == .alphabetNumber, alphabetNumberView.isHidden { alphabetNumberView.showFirstPage() }
         alphabetNumberView.isHidden = face != .alphabetNumber
+        // 開いたままの登録の一覧は持ち越さない（本体アプリで直した内容が反映されないため）
+        kanaPad.closeRecall()
     }
 
     private func switchFace(_ face: KeyboardFace) {
@@ -318,10 +320,13 @@ final class KeyboardViewController: UIInputViewController {
             moveCursor(offset)
             startRepeating { $0.moveCursor(offset) }
         case .modify:
-            guard let last = composer.reading.last else { return type("^_^") }
+            guard let last = composer.reading.last else { return }
             guard composer.selected == nil, let next = KanaModifier.next(of: last) else { return }
             composer.replaceLast(with: next)
             showComposition()
+        case .recall(let text):
+            // 登録した文字（メールアドレスなど）は、打った語の候補に数えない
+            type(text, countsWord: false)
         case .switchFace(let face):
             switchFace(face)
             if face == .voice { startFromMicKey() }
@@ -959,11 +964,11 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func spaceTapped() { type(" ") }
     @objc private func returnTapped() { type("\n") }
 
-    private func type(_ text: String) {
+    private func type(_ text: String, countsWord: Bool = true) {
         stopDeletingAll()
         cancelEdit()
         insertPendingRaw()
-        let continuesWord = text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
+        let continuesWord = countsWord && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
         // 改行で送信されると欄が空になるので、入れる前に数える
         if !continuesWord { countTypedWord() }
         textDocumentProxy.insertText(text)

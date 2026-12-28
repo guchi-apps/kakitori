@@ -112,6 +112,15 @@ enum WordDictionary {
         return result
     }
 
+    // MARK: - 呼び出し
+
+    /// かな面のキーから一覧で呼び出す文字（#261）。キーボードだけの登録を先に、次に自分で登録した単語を並べる。
+    /// 自動で登録した語は数が多くなるので出さない
+    static func recallTexts() -> [String] {
+        var seen = Set<String>()
+        return (keyboardEntries.map(\.text) + words.map(\.word)).filter { seen.insert($0).inserted }
+    }
+
     // MARK: - 固有名詞の判定
 
     /// 判定した語（小文字）と、固有名詞かどうか
