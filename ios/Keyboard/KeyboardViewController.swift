@@ -359,7 +359,7 @@ final class KeyboardViewController: UIInputViewController {
         guard !discardCompositionIfCursorMoved(), composer.candidates.indices.contains(index) else { return }
         let candidate = composer.candidates[index]
         // 単語帳に登録した文字（メールアドレスなど）は、打った語の候補に数えない
-        insertCommitted(composer.commit(candidate), record: candidate.converted != nil)
+        insertCommitted(composer.commit(candidate), record: candidate.converted != nil || candidate.isCorrection)
         if composer.isEmpty { renderCandidates() } else { showComposition() }
     }
 
@@ -388,9 +388,9 @@ final class KeyboardViewController: UIInputViewController {
         renderCandidates()
     }
 
-    private func renderCandidates() {
+    private func renderCandidates(keepingPosition: Bool = false) {
         kanaPad.showCandidates(composer.candidates.map(\.text), selected: composer.selected,
-                               composing: !composer.isEmpty)
+                               composing: !composer.isEmpty, keepingPosition: keepingPosition)
     }
 
     // MARK: - 話すボタン
@@ -1377,6 +1377,7 @@ final class KeyboardViewController: UIInputViewController {
         alphabetView.onAction = { [weak self] in self?.perform($0) }
         alphabetNumberView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
+        composer.onCorrection = { [weak self] in self?.renderCandidates(keepingPosition: true) }
         keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
                                           for: .touchUpInside)
         keyboardView.alphabetButton.addAction(UIAction { [weak self] _ in self?.switchFace(.alphabet) },

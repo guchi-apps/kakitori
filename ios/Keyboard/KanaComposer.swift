@@ -4,8 +4,10 @@ import KanaKanjiConverterModuleWithDefaultDictionary
 /// 変換候補の 1 つ
 struct KanaCandidate {
     let text: String
-    /// 変換の結果。単語帳に登録した文字（読み全体を置き換える）は nil
+    /// 変換の結果。単語帳に登録した文字と打ち間違いを直した文（どちらも読み全体を置き換える）は nil
     let converted: Candidate?
+    /// 打ち間違いを直した文
+    var isCorrection = false
 }
 
 /// 入力中の読みと変換候補。入力欄への反映は `KeyboardViewController` が行う。
@@ -41,6 +43,12 @@ final class KanaComposer {
     private var head: (text: String, length: Int, count: Int)?
     /// 辞書を読み込むとメモリを使うので、かなを最初に打つまで作らない
     private var converter: KanaKanjiConverter?
+    /// 打ち間違いを探す変換器。`converter` と辞書は共有し、変換の途中結果は分ける
+    private var dictionary: DicdataStore?
+    private var typoConverter: KanaKanjiConverter?
+    private var typoSearch: Task<Void, Never>?
+    /// 打ち間違いを直した文を候補に足したとき
+    var onCorrection: (() -> Void)?
     /// 単語帳に登録した読みと文字。打ち始めるたびに読み直す（本体アプリでの変更を反映する）
     private var registered: [String: [String]] = [:]
 
@@ -52,6 +60,13 @@ final class KanaComposer {
         static let remainingLength = 8
         /// 先頭の文節が、この打鍵数だけ続けて同じなら確定する
         static let stableCount = 4
+    }
+
+    /// 打ち間違いを探す時間の割り振り。打鍵を待たせないように、手が止まってから少しずつ進める
+    private enum TypoTiming {
+        static let pause = Duration.milliseconds(500)
+        /// 続けて変換する時間。これを超えたら打鍵を受け付ける
+        static let slice = Duration.milliseconds(8)
     }
 
     /// 打ち始めに、カーソルの前の文を受け取る
@@ -128,6 +143,7 @@ final class KanaComposer {
 
     /// 入力中の文字列をそのまま確定したことにして捨てる
     func clear() {
+        typoSearch?.cancel()
         composing = ComposingText()
         candidates = []
         selected = nil
@@ -138,6 +154,8 @@ final class KanaComposer {
 
     /// メモリが足りないとき。次にかなを打ったら読み込み直す
     func releaseConverter() {
+        typoSearch?.cancel()
+        typoConverter = nil
         if isEmpty { unloadConverter() }
     }
 
@@ -150,6 +168,9 @@ final class KanaComposer {
     }
 
     private func unloadConverter() {
+        typoSearch?.cancel()
+        typoConverter = nil
+        dictionary = nil
         converter = nil
         zenzLoaded = false
     }
@@ -190,11 +211,11 @@ final class KanaComposer {
     }
 
     private func update() {
+        typoSearch?.cancel()
         selected = nil
         liveCandidate = nil
         guard !composing.isEmpty else { return clear() }
-        let converter = self.converter ?? .withDefaultDictionary()
-        self.converter = converter
+        let converter = self.converter ?? makeConverter()
         var seen = Set<String>()
         let own = (registered[reading] ?? []).map { KanaCandidate(text: $0, converted: nil) }
         let results = convert(with: converter)
@@ -206,6 +227,50 @@ final class KanaComposer {
             liveCandidate = results.first { $0.rubyCount == length }
         }
         if let liveCandidate { offerReading(after: liveCandidate) }
+        searchTypo()
+    }
+
+    private func makeConverter() -> KanaKanjiConverter {
+        let dictionary = DicdataStore.withDefaultDictionary()
+        self.dictionary = dictionary
+        let converter = KanaKanjiConverter(dicdataStore: dictionary)
+        self.converter = converter
+        return converter
+    }
+
+    /// 手が止まったら打ち間違いを探し、直せるものがあれば候補に足す（#249）。下線の文字は置き換えない
+    /// （しきい値を超えた直しにも別の文があるので、選んだときだけ入れる）
+    private func searchTypo() {
+        let reading = reading
+        guard KanaTypo.lengths.contains(reading.count), let dictionary else { return }
+        let converter = typoConverter ?? KanaKanjiConverter(dicdataStore: dictionary)
+        typoConverter = converter
+        // 打鍵・確定・消去のたびに取り消すので、結果が出たときの読みは探し始めと同じ
+        typoSearch = Task { [weak self] in
+            try? await Task.sleep(for: TypoTiming.pause)
+            var search = KanaTypo.Search(reading: reading)
+            var resumed = ContinuousClock.now
+            while !Task.isCancelled, search.advance(with: converter) {
+                if ContinuousClock.now - resumed < TypoTiming.slice { continue }
+                try? await Task.sleep(for: .milliseconds(1))
+                resumed = .now
+            }
+            guard !Task.isCancelled, let best = search.best else { return }
+            self?.offerCorrection(best.text)
+        }
+    }
+
+    /// 直した文を候補に足す。先頭の 2 つ（ライブ変換の表記と読み）の次に置き、「次候補」で選んでいる間は
+    /// 選んでいる候補がずれないように、その次に置く
+    private func offerCorrection(_ text: String) {
+        let index = selected.map { $0 + 1 } ?? min(2, candidates.count)
+        // ほかの候補の奥に同じ文があれば、前へ出す
+        if let existing = candidates.firstIndex(where: { $0.text == text }) {
+            guard existing > index else { return }
+            candidates.remove(at: existing)
+        }
+        candidates.insert(KanaCandidate(text: text, converted: nil, isCorrection: true), at: index)
+        onCorrection?()
     }
 
     /// ライブ変換では下線が読みのままにならないので、かなで確定できるように読みを 2 番目の候補にする

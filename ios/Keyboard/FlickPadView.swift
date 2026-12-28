@@ -381,7 +381,8 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
 
-    func show(_ texts: [String], selected: Int?) {
+    /// `keepingPosition` は、打鍵の無いまま候補が足されたとき。見ている位置を先頭へ戻さない
+    func show(_ texts: [String], selected: Int?, keepingPosition: Bool = false) {
         // 空のまま呼ばれることも多い（面の切り替え・確定のあと）
         if texts.isEmpty, self.texts.isEmpty { return }
         self.texts = texts
@@ -391,7 +392,7 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         layoutIfNeeded()
         if let selected, let frame = layoutAttributesForItem(at: IndexPath(item: selected, section: 0))?.frame {
             scrollRectToVisible(frame, animated: false)
-        } else {
+        } else if !keepingPosition {
             contentOffset = .zero
         }
     }
@@ -560,16 +561,16 @@ final class FlickPadView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
 
-    func showCandidates(_ texts: [String], selected: Int?, composing: Bool) {
+    func showCandidates(_ texts: [String], selected: Int?, composing: Bool, keepingPosition: Bool = false) {
         // 面の切り替えなどのアニメーションの中で呼ばれても、文字を重ねたり薄くしたりせずに差し替える
         UIView.performWithoutAnimation {
             candidates = (texts, selected)
-            candidateBar.show(texts, selected: selected)
+            candidateBar.show(texts, selected: selected, keepingPosition: keepingPosition)
             openButton.isHidden = texts.isEmpty
             if texts.isEmpty {
                 setExpanded(false)
             } else if isExpanded {
-                candidateGrid.show(texts, selected: selected)
+                candidateGrid.show(texts, selected: selected, keepingPosition: keepingPosition)
             }
             spaceButton.setTitle(composing ? "次候補" : "空白", for: .normal)
             spaceButton.isFlickEnabled = !composing

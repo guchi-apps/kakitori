@@ -6,6 +6,7 @@ import KanaKanjiConverterModuleWithDefaultDictionary
 //   kana-bench <例文.jsonl> dict                 端末内の辞書（アプリと同じ）
 //   kana-bench <例文.jsonl> dict-correct         打ち間違いの例文を正しい読みで変換したとき（上限の目安）
 //   kana-bench <例文.jsonl> zenz <重み.gguf>     ニューラル変換
+//   kana-bench <例文.jsonl> fix                  アプリと同じ打ち間違いの直し（#249）
 //   kana-bench <例文.jsonl> typo                 読みを 1 か所変えた候補を混ぜた、選ばせるための候補
 //   kana-bench <例文.jsonl> apple <指示文.txt>   Apple の端末内モデルに変換させる
 //   kana-bench <例文.jsonl> apple-choose <候補.jsonl>  Apple の端末内モデルに typo の候補から選ばせる
@@ -166,7 +167,35 @@ func ask(_ item: Case, instructions: String, prompt: String, limit: Int, read: (
                  memory: footprint() - base, error: failure))
 }
 
+/// アプリと同じ打ち間違いの直し（`KanaTypo`）。直した文が無ければ、読みどおりの候補を出力にする
+@MainActor
+func fixAll() throws {
+    let dictionary = DicdataStore.withDefaultDictionary()
+    let converter = KanaKanjiConverter(dicdataStore: dictionary)
+    let typoConverter = KanaKanjiConverter(dicdataStore: dictionary)
+    func convert(_ reading: String) -> Candidate? {
+        converter.stopComposition()
+        var composing = ComposingText()
+        composing.insertAtCursorPosition(reading, inputStyle: .direct)
+        return whole(converter.requestCandidates(composing, options: KanaTypo.options).mainResults,
+                     length: reading.count).first
+    }
+    _ = convert("てすと")
+    for item in cases {
+        let own = convert(item.input)?.text ?? item.input
+        let (best, seconds) = measure { () -> Candidate? in
+            guard KanaTypo.lengths.contains(item.input.count) else { return nil }
+            var search = KanaTypo.Search(reading: item.input)
+            while autoreleasepool(invoking: { search.advance(with: typoConverter) }) {}
+            return search.best
+        }
+        try emit(Row(id: item.id, output: best?.text ?? own, edited: [best != nil && best?.text != own],
+                     seconds: seconds, memory: footprint() - base))
+    }
+}
+
 switch mode {
+case "fix": try fixAll()
 case "dict": try convertAll(zenz: nil, correct: false)
 case "dict-correct": try convertAll(zenz: nil, correct: true)
 case "zenz": try convertAll(zenz: URL(fileURLWithPath: arguments[3]), correct: false)
