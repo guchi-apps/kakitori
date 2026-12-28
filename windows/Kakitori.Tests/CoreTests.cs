@@ -160,6 +160,35 @@ public class GpuGuardTests : IDisposable
         Assert.Equal(500, lines.Length);
         Assert.EndsWith("\t文字起こし\tGPU\t1.2秒\t録音 6.0秒", lines[^1]);
     }
+
+    [Fact]
+    public void ショートカットキーは表記と保存した形から戻せる()
+    {
+        Assert.Equal("Ctrl+Alt+Space", HotkeyChoice.Default.Title);
+        var choice = new HotkeyChoice(0x78, Control: true, Alt: false, Shift: true);
+        Assert.Equal("Ctrl+Shift+F9", choice.Title);
+        Assert.Equal(choice, HotkeyChoice.Parse(choice.ToString()));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("0:65")] // 修飾キーなし
+    [InlineData("4:65")] // Shift だけ
+    [InlineData("1:86")] // Ctrl+V は貼り付けに使う
+    [InlineData("1:67")] // Ctrl+C
+    [InlineData("3:17")] // 修飾キーだけ
+    public void 使えないショートカットキーは読まない(string text) => Assert.Null(HotkeyChoice.Parse(text));
+
+    [Fact]
+    public void 声の大きさは無音が0で大きい音が1()
+    {
+        Assert.Equal(0, Audio.Level(Array.Empty<byte>()));
+        Assert.Equal(0, Audio.Level(new byte[3200]));
+        // 振幅が約半分の矩形波
+        var loud = Enumerable.Range(0, 1600).SelectMany(_ => new byte[] { 0x00, 0x40 }).ToArray();
+        Assert.Equal(1, Audio.Level(loud));
+    }
 }
 
 public class LivePreviewTests

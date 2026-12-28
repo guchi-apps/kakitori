@@ -31,6 +31,19 @@ internal static class Settings
     private static string KeyPath => Path.Combine(Roaming, "claude-api-key.bin");
     private static string ModePath => Path.Combine(Roaming, "mode.txt");
 
+    private static string HotkeyPath => Path.Combine(Roaming, "hotkey.txt");
+
+    public static HotkeyChoice Hotkey
+    {
+        get => (File.Exists(HotkeyPath) ? HotkeyChoice.Parse(File.ReadAllText(HotkeyPath)) : null)
+               ?? HotkeyChoice.Default;
+        set
+        {
+            Directory.CreateDirectory(Roaming);
+            File.WriteAllText(HotkeyPath, value.ToString());
+        }
+    }
+
     public static string? ApiKey
     {
         get
