@@ -101,7 +101,7 @@ final class LivePolisher {
     private func sendIfNeeded() {
         guard !isHeld, canSend(), isWorking, request == nil, heard.count >= Timing.minimum, !Self.isSame(heard, lastSent),
               isPaused || heard.count - lastSent.count >= Timing.backlog,
-              let apiKey = APIKeyStore.read() else { return }
+              let access = AIAccess.current else { return }
         let source = heard
         let text = WordDictionary.apply(source, words: WordDictionary.words)
         let words = WordDictionary.allWords
@@ -109,7 +109,7 @@ final class LivePolisher {
         let generation = generation
         lastSent = source
         count += 1
-        let task = Task { try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey) }
+        let task = Task { try await TextPolisher.polish(text, mode: mode, words: words, access: access) }
         request = (source, task)
         Task { [weak self] in
             let result = await task.result

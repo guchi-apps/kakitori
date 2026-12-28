@@ -14,7 +14,7 @@ final class KeyboardViewController: UIInputViewController {
         case recording
         /// 録音を止めて、確定した文字起こしを待っている
         case finalizing
-        /// 認識結果を Claude API で整えている
+        /// 認識結果を AI で整えている
         case polishing
         /// 選んだ文への指示の結果（答え・直した文）を出して、押されるのを待っている
         case reviewing
@@ -84,7 +84,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 直前の文を入れたときの、カーソルより後ろの文
     private var lastContextAfter = ""
     private var polishMode = PolishMode.saved
-    /// 整形がオンで API キーもある。どちらかが無ければモードを出さない
+    /// 整形がオンで、選んだ AI の準備もできている。どちらかが無ければモードを出さない
     private var canPolish = false
     /// 直前の入力を残した履歴の ID。「認識結果に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
@@ -251,6 +251,8 @@ final class KeyboardViewController: UIInputViewController {
         alphabetView.isHidden = face != .alphabet
         if face == .alphabetNumber, alphabetNumberView.isHidden { alphabetNumberView.showFirstPage() }
         alphabetNumberView.isHidden = face != .alphabetNumber
+        // 開いたままの登録の一覧は持ち越さない（本体アプリで直した内容が反映されないため）
+        kanaPad.closeRecall()
     }
 
     private func switchFace(_ face: KeyboardFace) {
@@ -318,10 +320,13 @@ final class KeyboardViewController: UIInputViewController {
             moveCursor(offset)
             startRepeating { $0.moveCursor(offset) }
         case .modify:
-            guard let last = composer.reading.last else { return type("^_^") }
+            guard let last = composer.reading.last else { return }
             guard composer.selected == nil, let next = KanaModifier.next(of: last) else { return }
             composer.replaceLast(with: next)
             showComposition()
+        case .recall(let text):
+            // 登録した文字（メールアドレスなど）は、打った語の候補に数えない
+            type(text, countsWord: false)
         case .switchFace(let face):
             switchFace(face)
             if face == .voice { startFromMicKey() }
@@ -390,7 +395,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func renderCandidates(keepingPosition: Bool = false) {
         kanaPad.showCandidates(composer.candidates.map(\.text), selected: composer.selected,
-                               composing: !composer.isEmpty, keepingPosition: keepingPosition)
+                               reading: composer.reading, keepingPosition: keepingPosition)
     }
 
     // MARK: - 話すボタン
@@ -462,6 +467,8 @@ final class KeyboardViewController: UIInputViewController {
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
         live.reset()
+        // 話している間にログインの更新を済ませ、話し終えた後に待たせない
+        if canPolish, case .chatGPT = AIAccess.current { Task { try? await ChatGPTAccount.accessToken() } }
         edit = editing
         session.start(isInstruction: editing != nil)
     }
@@ -486,14 +493,14 @@ final class KeyboardViewController: UIInputViewController {
         guard PolishSetting.isEnabled else {
             return insert(text, raw: raw, isTest: isTest, notice: "入力しました（\(text.count)文字）")
         }
-        guard let apiKey = APIKeyStore.read() else {
-            return insert(text, raw: raw, isTest: isTest, notice: "APIキーが未設定のため、そのまま入力しました")
+        guard let access = AIAccess.current else {
+            return insert(text, raw: raw, isTest: isTest, notice: "\(AIProvider.current.missingNotice)、そのまま入力しました")
         }
-        polish(text, raw: raw, isTest: isTest, apiKey: apiKey)
+        polish(text, raw: raw, isTest: isTest, access: access)
     }
 
     private func updateCanPolish() {
-        canPolish = hasFullAccess && PolishSetting.isEnabled && APIKeyStore.read() != nil
+        canPolish = hasFullAccess && PolishSetting.isEnabled && AIAccess.current != nil
     }
 
     /// 録音中の文を渡して、話の切れ目ごとに整えさせる。画面外では送らない
@@ -507,7 +514,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private var usesLive: Bool { canPolish && LivePolishSetting.isEnabled }
 
-    private func polish(_ text: String, raw: String, isTest: Bool, apiKey: String,
+    private func polish(_ text: String, raw: String, isTest: Bool, access: AIAccess,
                         replacing old: String? = nil) {
         let mode = polishMode
         let words = WordDictionary.allWords
@@ -525,7 +532,7 @@ final class KeyboardViewController: UIInputViewController {
                 if let ready {
                     result = .success(ready)
                 } else {
-                    result = .success(try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey))
+                    result = .success(try await TextPolisher.polish(text, mode: mode, words: words, access: access))
                 }
             } catch {
                 result = .failure(error)
@@ -558,14 +565,14 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 直前に入力した文を、いまのモードで整え直す。整うまでは入力欄の文を変えない
     private func redo() {
-        guard let old = lastInserted, let apiKey = APIKeyStore.read() else { return }
+        guard let old = lastInserted, let access = AIAccess.current else { return }
         guard isBeforeCursor(old) else {
             lastInserted = nil
             restorableRaw = nil
             return finishSession(notice: "カーソルの前が変わったため、入れ直せません")
         }
         polish(WordDictionary.apply(lastRaw, words: WordDictionary.words), raw: lastRaw, isTest: lastIsTest,
-               apiKey: apiKey, replacing: old)
+               access: access, replacing: old)
     }
 
     /// 入れ直しの結果で、入力欄の文を置き換える
@@ -688,9 +695,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 聞き取った指示を送る。返ってきても、押されるまで入力欄は変えない
     private func sendEdit(_ raw: String) {
-        guard var current = edit, let apiKey = APIKeyStore.read() else {
+        guard var current = edit, let access = AIAccess.current else {
             edit = nil
-            return finishSession(notice: "APIキーが未設定のため、変えていません")
+            return finishSession(notice: "\(AIProvider.current.missingNotice)、変えていません")
         }
         let instruction = WordDictionary.apply(raw, words: WordDictionary.words)
         let words = WordDictionary.allWords
@@ -706,7 +713,7 @@ final class KeyboardViewController: UIInputViewController {
             let result: Result<TextPolisher.Reply, Error>
             do {
                 result = .success(try await TextPolisher.edit(original, instruction: instruction, words: words,
-                                                              apiKey: apiKey))
+                                                              access: access))
             } catch {
                 result = .failure(error)
             }
@@ -959,11 +966,11 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func spaceTapped() { type(" ") }
     @objc private func returnTapped() { type("\n") }
 
-    private func type(_ text: String) {
+    private func type(_ text: String, countsWord: Bool = true) {
         stopDeletingAll()
         cancelEdit()
         insertPendingRaw()
-        let continuesWord = text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
+        let continuesWord = countsWord && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
         // 改行で送信されると欄が空になるので、入れる前に数える
         if !continuesWord { countTypedWord() }
         textDocumentProxy.insertText(text)
@@ -1212,6 +1219,8 @@ final class KeyboardViewController: UIInputViewController {
             let guide = hold ? "ボタンを押している間だけ録音します" : "ボタンを押して話すと、ここに文字が出ます"
             if !hasFullAccess {
                 keyboardView.showBand("フルアクセスをオンにしてください", style: .hint)
+            } else if let notice, let draft {
+                keyboardView.showHeld(draft.text ?? draft.raw, notice: notice)
             } else if let notice {
                 keyboardView.showBand(notice, style: .hint)
             } else if let draft {
@@ -1219,6 +1228,9 @@ final class KeyboardViewController: UIInputViewController {
             } else if let selection, selection.count > TextPolisher.editLimit {
                 keyboardView.showBand(
                     "\(selection.count)文字を選んでいます。声で指示できるのは\(TextPolisher.editLimit)文字までです", style: .hint)
+            } else if !hold, AppRecording.isLapsed {
+                // 長押しは、アプリを移ると指が離れて録音が終わるので出さない
+                keyboardView.showBand("今は、アプリを移ると声が途切れます。kakitori を開くと直ります", style: .hint)
             } else if let text = copyText {
                 // 帯は末尾が見えるので、冒頭だけにして渡す
                 let head = text.prefix(24).split(whereSeparator: \.isNewline).joined(separator: " ")
@@ -1410,7 +1422,7 @@ extension KeyboardViewController: DictationSessionOwner {
 
     func dictationHostBecameActive() {
         guard isOnScreen else { return }
-        // 本体アプリで整形の設定や API キーを変えて戻ったとき
+        // 本体アプリで整形の設定や AI を変えて戻ったとき
         updateCanPolish()
         selection = readSelection()
         session.syncAppRecording()

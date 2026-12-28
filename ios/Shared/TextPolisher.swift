@@ -130,9 +130,9 @@ enum PolishMode: String, Codable, CaseIterable {
     """
 }
 
-/// 認識結果を Claude API で整える。リクエストの形とプロンプトは #6 の結論（eval/README.md）。
+/// 認識結果を、選んだ提供元（Claude API か ChatGPT のプランの枠。#245）で整える。リクエストの形とプロンプトは eval/README.md。
 /// 選んだ文への声の指示・質問（#198・#232）にも、単語帳の固有名詞の判定（#212。本体アプリが使う）にも使う。
-/// 認識結果・整形結果・選んだ文・指示・API キーは、ログにもエラーにも含めない。
+/// 認識結果・整形結果・選んだ文・指示・API キー・トークンは、ログにもエラーにも含めない。
 enum TextPolisher {
     enum Failure: Error {
         case timeout
@@ -143,6 +143,16 @@ enum TextPolisher {
         case badResponse
         /// 選んだ文への指示や質問として意味が取れない
         case unclear
+        /// ChatGPT にログインしていないか、ログインが切れた
+        case needsLogin
+        /// ChatGPT のプランの利用枠を使い切った
+        case usageLimit
+        /// ChatGPT のプランの枠を使えないアカウント・設定・地域
+        case notEligible
+
+        init(_ error: URLError) {
+            self = error.code == .timedOut ? .timeout : .network(error.code.rawValue)
+        }
 
         /// キーボードの帯に出す理由
         var notice: String {
@@ -152,6 +162,9 @@ enum TextPolisher {
             case .http(401): "APIキーが正しくないため"
             case .http(let status): "APIエラー（\(status)）のため"
             case .stopped, .badResponse, .unclear: "整形できなかったため"
+            case .needsLogin: "ChatGPT のログインが切れたため"
+            case .usageLimit: "ChatGPT の利用枠を使い切ったため"
+            case .notEligible: "このアカウントでは ChatGPT のプランの枠を使えないため"
             }
         }
 
@@ -161,32 +174,47 @@ enum TextPolisher {
             case .unclear: "指示が分からなかったため、変えていません。もう一度話してください"
             case .timeout: "時間切れのため、変えていません"
             case .stopped, .badResponse: "できなかったため、変えていません"
-            case .network, .http: "\(notice)、変えていません"
+            case .network, .http, .needsLogin, .usageLimit, .notEligible: "\(notice)、変えていません"
             }
         }
     }
 
-    /// 通信全体の上限（秒）。超えたら認識結果をそのまま入力する。
-    /// 3 +（文字数 - 200）÷ 100 を 3〜15 秒に収める。値は仮で、調整はここだけで行う（#129）
-    private enum TimeLimit {
-        static let minimum: TimeInterval = 3
-        static let maximum: TimeInterval = 15
+    /// 通信全体の上限（秒）。超えたら認識結果をそのまま入力する。値は仮で、調整はここだけで行う（#129）
+    private struct TimeLimit {
         /// この文字数までは最短の上限
-        static let baseCharacters = 200
-        /// これだけ文字が増えるごとに、上限を1秒延ばす
-        static let charactersPerSecond = 100.0
+        private static let baseCharacters = 200
 
-        static func seconds(forCharacters count: Int) -> TimeInterval {
-            let extra = Double(count - baseCharacters) / charactersPerSecond
+        let minimum: TimeInterval
+        let maximum: TimeInterval
+        /// これだけ文字が増えるごとに、上限を1秒延ばす
+        let charactersPerSecond: Double
+        /// 選んだ文を直すとき。失敗しても文は変わらず、途中でやめられるので長めに待つ
+        let editCharactersPerSecond: Double
+        let editMaximum: TimeInterval
+        /// 単語の判定。本体アプリの裏で待つだけなので長めにする
+        let classify: TimeInterval
+
+        /// 選んだ文を全部書き直すと、2,000文字で13秒、6,000文字で30秒ほどかかる（eval/README.md）
+        static let claude = TimeLimit(minimum: 3, maximum: 15, charactersPerSecond: 100,
+                                      editCharactersPerSecond: 100, editMaximum: 60, classify: 20)
+        /// 書き出しが毎秒50トークンほどと遅い。約400文字で6秒、6,000文字の書き直しで83秒かかった（#245）
+        static let chatGPT = TimeLimit(minimum: 6, maximum: 40, charactersPerSecond: 40,
+                                       editCharactersPerSecond: 50, editMaximum: 130, classify: 40)
+
+        static func of(_ access: AIAccess) -> TimeLimit {
+            switch access {
+            case .claude: claude
+            case .chatGPT: chatGPT
+            }
+        }
+
+        func seconds(forCharacters count: Int) -> TimeInterval {
+            let extra = Double(count - Self.baseCharacters) / charactersPerSecond
             return min(max(minimum + extra, minimum), maximum)
         }
 
-        /// 選んだ文を直すとき。失敗しても文は変わらず、途中でやめられるので長めに待つ。
-        /// 全部書き直すと、2,000文字で13秒、6,000文字で30秒ほどかかる（eval/README.md）
-        static let editMaximum: TimeInterval = 60
-
-        static func secondsForEdit(characters count: Int) -> TimeInterval {
-            min(10 + Double(count) / charactersPerSecond, editMaximum)
+        func secondsForEdit(characters count: Int) -> TimeInterval {
+            min(10 + Double(count) / editCharactersPerSecond, editMaximum)
         }
     }
 
@@ -254,14 +282,12 @@ enum TextPolisher {
     """
     /// 固有名詞が1つも無いことを表す出力（`properPrompt` の決まり）
     private static let noneOutput = "<none>"
-    /// 単語の判定の上限（秒）。本体アプリの裏で待つだけなので長めにする
-    private static let classifyLimit: TimeInterval = 20
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         // 接続を使い回すためセッションは1つ。文ごとの上限は send(_:limit:) で切る
-        configuration.timeoutIntervalForRequest = TimeLimit.editMaximum
-        configuration.timeoutIntervalForResource = TimeLimit.editMaximum
+        configuration.timeoutIntervalForRequest = TimeLimit.chatGPT.editMaximum
+        configuration.timeoutIntervalForResource = TimeLimit.chatGPT.editMaximum
         return URLSession(configuration: configuration)
     }()
 
@@ -283,16 +309,16 @@ enum TextPolisher {
 
     /// 整えた文を返す。フィラーだけの入力では空文字になる
     static func polish(_ transcript: String, mode: PolishMode, words: [DictionaryWord],
-                       apiKey: String) async throws -> String {
+                       access: AIAccess) async throws -> String {
         let text = try await complete(system: mode.prompt + dictionarySection(words, tag: "transcript"),
                                       message: "<transcript>\(transcript)</transcript>",
-                                      limit: TimeLimit.seconds(forCharacters: transcript.count), apiKey: apiKey)
+                                      limit: TimeLimit.of(access).seconds(forCharacters: transcript.count), access: access)
         return text == PolishMode.emptyOutput ? "" : text
     }
 
     /// 選んだ文を指示のとおりに直すか、質問に答える。指示の意味が取れないときは `Failure.unclear`
     static func edit(_ selection: String, instruction: String, words: [DictionaryWord],
-                     apiKey: String) async throws -> Reply {
+                     access: AIAccess) async throws -> Reply {
         // 前後の空白と改行は応答から落ちるので、外して送り、元のとおりに付け直す
         let head = String(selection.prefix { $0.isWhitespace })
         let body = selection.dropFirst(head.count)
@@ -303,8 +329,8 @@ enum TextPolisher {
         let message = "<selection>\(core)</selection>\n<count>\(count)</count>\n<instruction>\(instruction)</instruction>"
         let text = try await complete(system: editPrompt + dictionarySection(words, tag: "instruction"),
                                       message: message,
-                                      limit: TimeLimit.secondsForEdit(characters: selection.count),
-                                      maxTokens: maxTokensForEdit(characters: selection.count), apiKey: apiKey)
+                                      limit: TimeLimit.of(access).secondsForEdit(characters: selection.count),
+                                      maxTokens: maxTokensForEdit(characters: selection.count), access: access)
         if text.contains(unclearOutput) { throw Failure.unclear }
         if text.hasPrefix(answerMark) {
             let answer = text.dropFirst(answerMark.count)
@@ -319,10 +345,10 @@ enum TextPolisher {
     }
 
     /// `words` のうち固有名詞を返す。送るのは語だけ
-    static func properNouns(in words: [String], apiKey: String) async throws -> [String] {
+    static func properNouns(in words: [String], access: AIAccess) async throws -> [String] {
         let text = try await complete(system: properPrompt,
                                       message: "<words>\n\(words.joined(separator: "\n"))\n</words>",
-                                      limit: classifyLimit, apiKey: apiKey)
+                                      limit: TimeLimit.of(access).classify, access: access)
         if text == noneOutput { return [] }
         let answered = Set(text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
@@ -333,34 +359,29 @@ enum TextPolisher {
     }
 
     private static func complete(system: String, message: String, limit: TimeInterval,
-                                 maxTokens: Int = TextPolisher.maxTokens, apiKey: String) async throws -> String {
-        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-        request.httpMethod = "POST"
-        request.timeoutInterval = limit
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        let body: [String: Any] = [
+                                 maxTokens: Int = TextPolisher.maxTokens, access: AIAccess) async throws -> String {
+        let text = switch access {
+        case .claude(let apiKey):
+            try await completeWithClaude(system: system, message: message, limit: limit,
+                                         maxTokens: maxTokens, apiKey: apiKey)
+        case .chatGPT:
+            try await completeWithChatGPT(system: system, message: message, limit: limit)
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func completeWithClaude(system: String, message: String, limit: TimeInterval,
+                                           maxTokens: Int, apiKey: String) async throws -> String {
+        let (data, status) = try await post("https://api.anthropic.com/v1/messages", headers: [
+            "x-api-key": apiKey, "anthropic-version": "2023-06-01",
+        ], body: [
             "model": AIModel.polish.id,
             "max_tokens": maxTokens,
             "output_config": ["effort": "low"],
             "system": system,
             "messages": [["role": "user", "content": message]],
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await send(request, limit: limit)
-        } catch let error as URLError {
-            throw error.code == .timedOut ? Failure.timeout : Failure.network(error.code.rawValue)
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.badResponse }
+        ], limit: limit)
         guard status == 200 else { throw Failure.http(status) }
-
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let decoded = try? decoder.decode(Response.self, from: data) else { throw Failure.badResponse }
         // 途中で切れた応答にも課金されるので、stop_reason を見る前に数える
         if let usage = decoded.usage {
@@ -371,7 +392,97 @@ enum TextPolisher {
             .filter { $0.type == "text" }
             .compactMap(\.text)
             .joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - ChatGPT のプランの枠（#245）
+
+    /// Responses API の SSE の1件。使うところだけ
+    private struct StreamEvent: Decodable {
+        struct Body: Decodable {
+            let usage: Response.Usage?
+            let error: Problem?
+        }
+
+        struct Problem: Decodable { let code: String? }
+
+        let type: String
+        let delta: String?
+        let response: Body?
+        let error: Problem?
+        /// `type` が `error` のときは、番号が直接入ることがある
+        let code: String?
+    }
+
+    /// `store: false` と `stream: true` が必須で、出力の長さの上限は指定できない
+    private static func completeWithChatGPT(system: String, message: String, limit: TimeInterval) async throws -> String {
+        let token = try await ChatGPTAccount.accessToken()
+        let (data, status) = try await post("\(ChatGPTAccount.resource)/responses", headers: [
+            "authorization": "Bearer \(token)",
+        ], body: [
+            "model": AIModel.chatGPTPlan.id,
+            "reasoning": ["effort": "none"],
+            "instructions": system,
+            "input": [["role": "user", "content": message]],
+            "store": false,
+            "stream": true,
+        ], limit: limit)
+        guard status == 200 else {
+            throw planFailure(code: ChatGPTAccount.errorCode(in: data), status: status)
+        }
+
+        var text = ""
+        for line in data.split(separator: UInt8(ascii: "\n")) where line.starts(with: Data("data:".utf8)) {
+            guard let event = try? decoder.decode(StreamEvent.self, from: Data(line.dropFirst(5))) else { continue }
+            if let usage = event.response?.usage {
+                AIUsage.record(model: .chatGPTPlan, input: usage.inputTokens, output: usage.outputTokens)
+            }
+            switch event.type {
+            case "response.output_text.delta": text += event.delta ?? ""
+            case "response.completed": return text
+            case "response.incomplete": throw Failure.stopped("incomplete")
+            case "response.failed", "error":
+                throw planFailure(code: event.response?.error?.code ?? event.error?.code ?? event.code, status: status)
+            default: break
+            }
+        }
+        // 完了の印が無い応答は、途中で切れている
+        throw Failure.badResponse
+    }
+
+    private static func planFailure(code: String?, status: Int) -> Failure {
+        SharedLog.add("chatgpt", "応答のエラー status=\(status) code=\(code ?? "なし")")
+        switch (code, status) {
+        case ("subscription_sharing_usage_limit_exceeded", _): return .usageLimit
+        case ("subscription_sharing_user_not_eligible", _), (_, 403): return .notEligible
+        case (_, 401): return .needsLogin
+        case (_, 200): return .badResponse
+        default: return .http(status)
+        }
+    }
+
+    // MARK: - 通信
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
+    private static func post(_ url: String, headers: [String: String], body: [String: Any],
+                             limit: TimeInterval) async throws -> (Data, Int) {
+        var request = URLRequest(url: URL(string: url)!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = limit
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await send(request, limit: limit)
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.badResponse }
+            return (data, status)
+        } catch let error as URLError {
+            throw Failure(error)
+        }
     }
 
     /// 送り始めてから limit 秒で打ち切る。`timeoutInterval` は無通信の時間しか見ないので、全体の時間は別に測る

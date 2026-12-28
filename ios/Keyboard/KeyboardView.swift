@@ -27,6 +27,8 @@ enum KeyAction {
     case switchFace(KeyboardFace)
     /// 「選んだ文に声で指示」
     case editSelection
+    /// かな面の一覧で選んだ登録（#261）
+    case recall(String)
 }
 
 /// 声の面。上から、文字起こしの帯（下の段に整形のモード・コピー・認識結果に戻す・取り消し）・話すボタン・基本キー。
@@ -161,6 +163,17 @@ final class KeyboardView: UIView {
             .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
         ]))
         showFromStart(text)
+    }
+
+    /// 案内と、まだ入力していない文。案内だけにすると、文が消えたように見える（#264）
+    func showHeld(_ text: String, notice: String) {
+        let band = NSMutableAttributedString(string: "\(notice)\n", attributes: [
+            .font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor.secondaryLabel,
+        ])
+        band.append(NSAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
+        ]))
+        showFromStart(band)
     }
 
     private func showFromStart(_ text: NSAttributedString) {

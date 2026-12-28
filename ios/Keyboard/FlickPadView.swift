@@ -357,6 +357,8 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     private var selected: Int?
     private var font = UIFont.preferredFont(forTextStyle: .body)
     private let grid: Bool
+    /// 一覧で 1 行に 1 件ずつ左寄せで並べる（登録の呼び出し）
+    var isOnePerRow = false
 
     init(grid: Bool = false) {
         self.grid = grid
@@ -372,7 +374,11 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         for effect in [topEdgeEffect, leftEdgeEffect, bottomEdgeEffect, rightEdgeEffect] {
             effect.isHidden = true
         }
-        rows.itemWidth = { [weak self] in self?.width(at: $0) ?? 0 }
+        rows.itemWidth = { [weak self] in
+            guard let self else { return 0 }
+            // 一覧の幅より広い幅は、並べる側で一覧の幅に収める
+            return isOnePerRow ? .greatestFiniteMagnitude : width(at: $0)
+        }
         register(Cell.self, forCellWithReuseIdentifier: Cell.identifier)
         dataSource = self
         delegate = self
@@ -404,7 +410,8 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     func collectionView(_ collectionView: UICollectionView,
                         cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = dequeueReusableCell(withReuseIdentifier: Cell.identifier, for: indexPath)
-        (cell as? Cell)?.show(texts[indexPath.item], font: font, selected: indexPath.item == selected, grid: grid)
+        (cell as? Cell)?.show(texts[indexPath.item], font: font, selected: indexPath.item == selected, grid: grid,
+                              leading: isOnePerRow)
         return cell
     }
 
@@ -431,9 +438,6 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         override init(frame: CGRect) {
             super.init(frame: frame)
             label.textColor = .label
-            label.textAlignment = .center
-            label.frame = contentView.bounds
-            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             contentView.addSubview(label)
             contentView.layer.cornerRadius = 6
             separator.backgroundColor = .separator
@@ -450,7 +454,15 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
             didSet { label.alpha = isHighlighted ? 0.4 : 1 }
         }
 
-        func show(_ text: String, font: UIFont, selected: Bool, grid: Bool) {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            label.frame = contentView.bounds.insetBy(dx: Self.inset, dy: 0)
+        }
+
+        func show(_ text: String, font: UIFont, selected: Bool, grid: Bool, leading: Bool) {
+            label.textAlignment = leading ? .left : .center
+            // 書き出しが同じ住所やアドレスは、末尾が見えないと見分けられない
+            label.lineBreakMode = leading ? .byTruncatingMiddle : .byTruncatingTail
             label.text = text
             label.font = font
             separator.isHidden = !grid
@@ -526,7 +538,7 @@ private final class FilledRowsLayout: UICollectionViewLayout {
     }
 }
 
-/// フリックの面（かな、または数字・記号）。上が変換候補の帯、下が 5 列 × 4 段のキー
+/// フリックの面（かな、または数字・記号）。上から入力中の読み、変換候補の帯、5 列 × 4 段のキー
 final class FlickPadView: UIView {
     enum Kind { case kana, number }
 
@@ -536,6 +548,9 @@ final class FlickPadView: UIView {
 
     private let kind: Kind
     private let candidateBar = CandidateBar()
+    /// 打ったままの読み。下線の文字は変換後の表記になるので、打ち間違いはここで確かめる（#267）。
+    /// 打ち始めにキーが動かないように、空でも場所を取っておく
+    private let readingLabel = UILabel()
     /// 帯を開いた一覧。右の列（削除・次候補・確定）を残して、ほかの場所に重ねる
     private let candidateGrid = CandidateBar(grid: true)
     private let openButton = UIButton(type: .system)
@@ -546,6 +561,9 @@ final class FlickPadView: UIView {
     let editButton = KeyboardView.makeEditStrip()
     private var candidates: (texts: [String], selected: Int?) = ([], nil)
     private var isExpanded = false
+    /// 一覧に出している登録。nil なら変換候補の一覧
+    private var recallTexts: [String]?
+    private var isComposing = false
     private let spaceButton = SpaceKey(type: .system)
     private let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     private let deleteKey = DeleteKey()
@@ -561,13 +579,21 @@ final class FlickPadView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
 
-    func showCandidates(_ texts: [String], selected: Int?, composing: Bool, keepingPosition: Bool = false) {
+    func showCandidates(_ texts: [String], selected: Int?, reading: String, keepingPosition: Bool = false) {
+        let composing = !reading.isEmpty
         // 面の切り替えなどのアニメーションの中で呼ばれても、文字を重ねたり薄くしたりせずに差し替える
         UIView.performWithoutAnimation {
+            readingLabel.text = reading
+            readingLabel.isAccessibilityElement = composing
+            readingLabel.accessibilityLabel = "読み、\(reading)"
             candidates = (texts, selected)
+            isComposing = composing
             candidateBar.show(texts, selected: selected, keepingPosition: keepingPosition)
             openButton.isHidden = texts.isEmpty
-            if texts.isEmpty {
+            if recallTexts != nil {
+                // 登録の一覧は変換候補の更新で閉じたり差し替えたりしない。打ち始めたら閉じる
+                if composing { setExpanded(false) }
+            } else if texts.isEmpty {
                 setExpanded(false)
             } else if isExpanded {
                 candidateGrid.show(texts, selected: selected, keepingPosition: keepingPosition)
@@ -577,7 +603,9 @@ final class FlickPadView: UIView {
             returnButton.setTitle(composing ? "確定" : "改行", for: .normal)
             returnButton.backgroundColor = composing ? .systemBlue : KeyboardView.functionKeyColor
             returnButton.setTitleColor(composing ? .white : .label, for: .normal)
-            modifyButton?.setTitle(composing ? "小゛゜" : "^_^", for: .normal)
+            modifyButton?.setTitle(composing ? "小゛゜" : nil, for: .normal)
+            modifyButton?.setImage(composing ? nil : UIImage(systemName: "person.text.rectangle"), for: .normal)
+            modifyButton?.accessibilityLabel = composing ? "小書き・濁点" : "登録を呼び出す"
             [spaceButton, returnButton, modifyButton].forEach { $0?.layoutIfNeeded() }
         }
     }
@@ -599,18 +627,36 @@ final class FlickPadView: UIView {
         return super.hitTest(point, with: event)
     }
 
-    private func setExpanded(_ expanded: Bool) {
+    /// 登録の呼び出しの一覧を開いていれば閉じる
+    func closeRecall() {
+        if recallTexts != nil { setExpanded(false) }
+    }
+
+    /// 打っている途中は「小゛゜」、それ以外は登録の一覧を開く
+    private func modifyTapped() {
+        // 指を置いたままのかなを先に入れて、打っている途中かを確定させる
+        activeKey?.commit()
+        guard !isComposing else { return send(.modify) }
+        setExpanded(true, recalling: WordDictionary.recallTexts())
+    }
+
+    private func setExpanded(_ expanded: Bool, recalling: [String]? = nil) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
+        recallTexts = expanded ? recalling : nil
+        closeButton.accessibilityLabel = recalling == nil ? "候補の一覧を閉じる" : "登録の一覧を閉じる"
         UIView.performWithoutAnimation {
             // isHidden だと並びが詰まるので、透明にする（透明なビューはタッチも VoiceOver も受けない）
             coveredViews.forEach { $0.alpha = expanded ? 0 : 1 }
             candidateGrid.isHidden = !expanded
             closeButton.isHidden = !expanded
+            candidateGrid.isOnePerRow = recallTexts != nil
+            candidateGrid.backgroundView = recallTexts?.isEmpty == true ? Self.emptyRecallLabel() : nil
             if expanded {
                 // 折り返しの幅が決まってから並べる
                 layoutIfNeeded()
-                candidateGrid.show(candidates.texts, selected: candidates.selected)
+                candidateGrid.show(recallTexts ?? candidates.texts,
+                                   selected: recallTexts == nil ? candidates.selected : nil)
             } else {
                 candidateGrid.show([], selected: nil)
             }
@@ -618,12 +664,30 @@ final class FlickPadView: UIView {
         UIAccessibility.post(notification: .layoutChanged, argument: expanded ? candidateGrid : openButton)
     }
 
+    private static func emptyRecallLabel() -> UILabel {
+        let label = UILabel()
+        label.text = "まだ登録がありません。\nkakitori アプリの「単語帳」で登録すると、ここから入れられます。"
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        return label
+    }
+
     private func build() {
+        readingLabel.font = .systemFont(ofSize: 13)
+        readingLabel.textColor = .secondaryLabel
+        // 長い読みは先頭を省き、打ったばかりの文字を見せる
+        readingLabel.lineBreakMode = .byTruncatingHead
+        readingLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(readingLabel)
         let bar = UIView()
         candidateBar.onSelect = { [weak self] in self?.onSelectCandidate?($0) }
         candidateGrid.onSelect = { [weak self] index in
-            self?.setExpanded(false)
-            self?.onSelectCandidate?(index)
+            guard let self else { return }
+            let recalled = recallTexts?[index]
+            setExpanded(false)
+            if let recalled { send(.recall(recalled)) } else { onSelectCandidate?(index) }
         }
         openButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
         openButton.tintColor = .label
@@ -687,8 +751,7 @@ final class FlickPadView: UIView {
         var middle = columns
         if kind == .kana {
             let modify = KeyboardView.makeKey(color: KeyboardView.keyColor)
-            modify.setTitle("^_^", for: .normal)
-            modify.addAction(UIAction { [weak self] _ in self?.send(.modify) }, for: .touchUpInside)
+            modify.addAction(UIAction { [weak self] _ in self?.modifyTapped() }, for: .touchUpInside)
             modifyButton = modify
             middle[0].append(modify)
         }
@@ -737,7 +800,12 @@ final class FlickPadView: UIView {
             separator.widthAnchor.constraint(equalToConstant: 1),
             separator.heightAnchor.constraint(equalToConstant: 24),
 
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            readingLabel.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            readingLabel.heightAnchor.constraint(equalToConstant: 16),
+            readingLabel.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 12),
+            readingLabel.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -12),
+
+            stack.topAnchor.constraint(equalTo: readingLabel.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
@@ -751,7 +819,7 @@ final class FlickPadView: UIView {
             candidateBar.trailingAnchor.constraint(equalTo: openButton.leadingAnchor),
         ])
         KeyFeedback.attach(in: self)
-        showCandidates([], selected: nil, composing: false)
+        showCandidates([], selected: nil, reading: "")
     }
 
     private func cursorKey(_ title: String, offset: Int) -> UIButton {

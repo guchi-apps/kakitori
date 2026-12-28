@@ -9,12 +9,19 @@ struct AIModel {
     let inputPrice: Double
     let outputPrice: Double
 
-    /// いま整形に使っているモデル。選んだ理由は eval/README.md
+    /// 定額のプランの枠を使い、トークンごとの利用料が出ない
+    var isPlan: Bool { inputPrice == 0 && outputPrice == 0 }
+
+    /// Claude API で使うモデル。選んだ理由は eval/README.md
     static let polish = AIModel(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "Anthropic",
                                 inputPrice: 2, outputPrice: 10)
 
+    /// ChatGPT のプランの枠で使うモデル（#245）。選んだ理由は eval/README.md
+    static let chatGPTPlan = AIModel(id: "gpt-6-luna", name: "GPT-6 Luna", provider: "OpenAI",
+                                     inputPrice: 0, outputPrice: 0)
+
     /// 記録に残りうるモデル。整形のモデルを替えても、前のモデルは記録が消える（60日）までここに残す
-    static let all = [polish]
+    static let all = [polish, chatGPTPlan]
 
     func cost(of tokens: AITokens) -> Double {
         inputCost(of: tokens) + outputCost(of: tokens)
