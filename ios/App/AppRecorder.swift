@@ -16,7 +16,7 @@ final class AppRecorder {
     private static let autoKey = "appRecordingAuto"
 
     /// Bluetooth は音楽用の接続（A2DP）だけを許可する。通話用（HFP）を許すと、待機しているだけで
-    /// 車やイヤホンが通話モードになる（#221）。声は iPhone のマイクで録る
+    /// 車やイヤホンが通話モードになる（#221）。Bluetooth のマイクは使わない
     private static let standbyOptions: AVAudioSession.CategoryOptions =
         [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP]
 
@@ -274,6 +274,8 @@ final class AppRecorder {
         do {
             try configureSession(ducking: true)
             isDucking = true
+            // 音量が下がるのはセッションを有効にしたときなので、有効なままでも呼び直す
+            try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             // 音量を下げられなくても録音はする
             let ns = error as NSError
