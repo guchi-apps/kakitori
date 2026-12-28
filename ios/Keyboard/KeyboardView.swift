@@ -151,8 +151,11 @@ final class KeyboardView: UIView {
 
     /// 選んだ文を頭から出す
     func showSelection(_ selection: String) {
-        let text = Self.editCaption("選択中 \(selection.count)文字\n")
-        text.append(NSAttributedString(string: selection, attributes: [
+        // 2文以上の選択は途中が届かないことがあるので、文字数と全体は出さず、冒頭だけにする（#287）
+        let isWhole = SelectionText.isSingleSentence(selection)
+        let head = selection.prefix(20).split(whereSeparator: \.isNewline).first.map { "\($0)…" } ?? ""
+        let text = Self.editCaption(isWhole ? "選択中 \(selection.count)文字\n" : "選択中（先に「コピー」してから指示）\n")
+        text.append(NSAttributedString(string: isWhole ? selection : head, attributes: [
             .font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label,
             .backgroundColor: Self.editColor.withAlphaComponent(0.14),
         ]))
