@@ -8,6 +8,7 @@ name: iOS TestFlight
 #   - 版は version.json、名前と Bundle ID は ios/project.yml から読む
 #
 #   判定 → [署名なしアーカイブ → 権限を付ける → クラウド署名で書き出し → 権限を確かめる → アップロード] → [処理待ち → 内部グループへ配布 → 印を付ける → Release を作る]
+#   並行して Windows 版のインストーラーを作り、できた Release に付ける
 #
 # アーカイブは署名せず、書き出しでクラウド署名する（App Store Connect API キー＋ -allowProvisioningUpdates）。
 # アーカイブから署名すると、使い捨てランナーが実行のたびに開発用証明書を作り、チームの上限に達する。
@@ -239,3 +240,56 @@ jobs:
           git tag "v${VERSION}" "$SHA"
           git push origin "v${VERSION}"
           gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" --generate-notes
+
+  # Windows 版のインストーラー（#302）。iOS の配布を待たせず、失敗しても止めない
+  windows:
+    name: Windows 版のインストーラーを作る
+    needs: detect
+    if: inputs.dry_run != true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: インストーラーを作る
+        shell: pwsh
+        run: windows/installer/build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kakitori-windows
+          path: installer-output/kakitori-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # Release は上の testflight が作るので、その後に付ける
+  windows-release:
+    name: Windows 版を Release に付ける
+    needs: [detect, testflight, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.detect.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kakitori-windows
+
+      # 同じ版を配り直したときは、先に付けたものを置き換えない
+      - name: Release に付ける
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx kakitori-setup.exe; then
+            echo "${TAG} には添付済みです。"
+            exit 0
+          fi
+          gh release upload "$TAG" kakitori-setup.exe

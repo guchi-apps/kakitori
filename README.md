@@ -42,10 +42,16 @@
 
 タスクトレイに常駐するアプリ。文字を入れたい場所にカーソルを置き、Ctrl+Alt+Space を押して話し、もう一度押すと、整えた文がその場所へ入る。**実機では未確認。**
 
-1. [`develop` への push で動いた CI の一覧](https://github.com/guchi-apps/kakitori/actions/workflows/ci.yml?query=branch%3Adevelop+event%3Apush+is%3Asuccess)を開き、いちばん上の実行の成果物 `kakitori-windows` をダウンロードして展開する（x64 の Windows 用。30日で消える）。Pull Request の実行の成果物は、マージ前の版なので使わない
-2. `kakitori.exe` を起動する。署名していないので、警告が出たら「詳細情報」→「実行」
+1. [Releases](https://github.com/guchi-apps/kakitori/releases) のいちばん新しい版から `kakitori-setup.exe` をダウンロードする（x64 の Windows 10・11 用）
+2. `kakitori-setup.exe` を実行する。管理者権限は要らない。署名していないので、警告が出たら「詳細情報」→「実行」。Windows の起動時に立ち上げるかを、ここで選ぶ（後からトレイの「設定…」で変えられる）
 3. 初回は認識モデル（約574MB）を自動でダウンロードする
 4. トレイのアイコンを右クリック →「設定…」で Claude API のキーを保存する
+
+更新するときは、新しい `kakitori-setup.exe` を実行する。起動中の kakitori は自動で終了する（録音中の内容は失われる）。設定・API キー・認識モデルはそのまま残る。フォルダに展開して使っていた以前の版は、トレイの「終了」で終わらせてから入れ、展開したフォルダは手で消す（設定は引き継がれる）。
+
+アンインストールは Windows の「設定」→「アプリ」→「インストールされているアプリ」から行う。設定・API キー・認識モデルも消すかを聞かれる。
+
+リリース前の版は、[`develop` への push で動いた CI](https://github.com/guchi-apps/kakitori/actions/workflows/ci.yml?query=branch%3Adevelop+event%3Apush+is%3Asuccess)の成果物 `kakitori-windows` にある（30日で消える）。Pull Request の実行の成果物は、マージ前の版なので使わない。
 
 - 文字起こしは PC 内（Whisper）で行う。キーを保存すると、認識した文字だけを Anthropic へ送って整える（API の利用料がかかる）。未設定や失敗のときは認識結果をそのまま入れる
 - 整え方（会話・メモ・Issue）はトレイのメニューで選ぶ
