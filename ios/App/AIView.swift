@@ -5,18 +5,19 @@ struct AIView: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        let model = AIModel.polish
+        @Bindable var state = state
+        let model = state.aiProvider.model
         let month = DateText.month(Date())
         let used = state.aiTokensThisMonth
-        let needsKey = state.polishEnabled && !state.hasAPIKey
+        let isMissing = state.polishEnabled && !state.isAIReady
         ThemedScreen {
             ScreenHeader(title: "AI") {
-                HeaderPill(text: needsKey ? "キー未設定" : state.polishEnabled ? "整形オン" : "整形オフ",
-                           dot: state.polishEnabled && !needsKey)
+                HeaderPill(text: isMissing ? state.aiProvider.missingLabel : state.polishEnabled ? "整形オン" : "整形オフ",
+                           dot: state.polishEnabled && !isMissing)
             }
         } content: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(month)の利用料（目安）")
+                Text("\(month)の Claude API の利用料（目安）")
                     .font(Theme.font(.subheadline))
                     .foregroundStyle(Theme.subtext)
                 Text(Self.dollars(state.aiCostThisMonth))
@@ -27,7 +28,7 @@ struct AIView: View {
             .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
 
-            if needsKey {
+            if isMissing, state.aiProvider == .claude {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("整形に使う API キーが未設定です")
                         .font(Theme.font(.subheadline))
@@ -41,6 +42,17 @@ struct AIView: View {
                 DailyTokensCard(days: state.aiLastSevenDays)
             }
 
+            SectionTitle("使う AI")
+            VStack(alignment: .leading, spacing: 8) {
+                CapsulePicker(selection: $state.aiProvider,
+                              options: [(.claude, "Claude API"), (.chatGPT, "ChatGPT のプラン")])
+                if state.aiProvider == .chatGPT { ChatGPTAccountRows() }
+            }
+            .card(padding: 12)
+            SectionNote(state.aiProvider == .claude
+                ? "認識した文字・単語帳の単語・「声で指示」で選んだ文などを Anthropic の API へ送ります。自分の API キーの利用料がかかります"
+                : "認識した文字・単語帳の単語・「声で指示」で選んだ文などを OpenAI の API へ送ります。ChatGPT の Plus か Pro のプランの利用枠を使い、API の利用料はかかりません。Claude より時間がかかり、長い文ほど差が出ます。枠を使い切ったときや使えないアカウントでは、認識した文字をそのまま入力します")
+
             SectionTitle("使っているモデル")
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -48,8 +60,12 @@ struct AIView: View {
                     Text("\(model.provider) ・ 文の整形と単語の判定").font(Theme.font(.footnote)).foregroundStyle(Theme.subtext)
                 }
                 .padding(.vertical, 10)
-                CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }
-                CardRow(title: "出力の単価") { Text(Self.price(model.outputPrice)) }
+                if model.isPlan {
+                    CardRow(title: "料金") { Text("ChatGPT のプランの枠") }
+                } else {
+                    CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }
+                    CardRow(title: "出力の単価") { Text(Self.price(model.outputPrice)) }
+                }
             }
             .card(padding: 2)
 
@@ -65,7 +81,7 @@ struct AIView: View {
                 }
             }
             .card(padding: 2)
-            SectionNote("トークン数と単価から計算した目安です。時間切れや中断で結果を受け取れなかった分は含みません。正確な請求額は Claude Console で確認してください。")
+            SectionNote("トークン数と単価から計算した目安です。時間切れや中断で結果を受け取れなかった分は含みません。ChatGPT の分は回数とトークン数だけを足し、金額には入れません。正確な請求額は Claude Console で確認してください。")
         }
         // 試し書きの整形も数えるので、アプリを離れなくても増える
         .onAppear { state.refreshAIUsage() }
@@ -86,6 +102,79 @@ struct AIView: View {
 
     private static func price(_ value: Double) -> String {
         "$\(value.formatted()) / 100万トークン"
+    }
+}
+
+// MARK: - ChatGPT のログイン
+
+private struct ChatGPTAccountRows: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.openURL) private var openURL
+    @State private var isWorking = false
+    @State private var message: String?
+    @State private var showsPlanNotice = false
+    @State private var confirmingLogOut = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CardRow(title: state.isChatGPTLoggedIn ? "ログイン済み" : "未ログイン", divider: false) {
+                if isWorking {
+                    ProgressView()
+                } else if state.isChatGPTLoggedIn {
+                    Button("ログアウト") { confirmingLogOut = true }.buttonStyle(AccentButtonStyle(prominent: false))
+                } else {
+                    Button("ChatGPT で続ける") { logIn() }.buttonStyle(AccentButtonStyle())
+                }
+            }
+            if state.isChatGPTLoggedIn {
+                CardRow(title: "ChatGPT のプランを使用中") {
+                    Button("利用枠を管理") { openURL(ChatGPTAccount.usageURL) }
+                        .buttonStyle(AccentButtonStyle(prominent: false))
+                }
+            }
+            if let message {
+                Text(message)
+                    .font(Theme.font(.footnote))
+                    .foregroundStyle(Theme.danger)
+                    .padding(.vertical, 6)
+            }
+        }
+        .padding(.horizontal, 6)
+        .alert("ChatGPT のプランを使います", isPresented: $showsPlanNotice) {
+            Button("わかった") {}
+        } message: {
+            Text("整形・声で指示・固有名詞の判定に、ChatGPT のプランの利用枠を使います。使った量の確認と上限の設定は「利用枠を管理」からできます。")
+        }
+        .confirmationDialog("ChatGPT からログアウトしますか？", isPresented: $confirmingLogOut, titleVisibility: .visible) {
+            Button("ログアウト", role: .destructive) { logOut() }
+        }
+    }
+
+    private func logIn() {
+        isWorking = true
+        message = nil
+        Task {
+            do {
+                try await ChatGPTLogin().run()
+                showsPlanNotice = true
+            } catch {
+                message = (error as? ChatGPTLogin.Failure).map(\.message) ?? "ログインできませんでした"
+            }
+            isWorking = false
+            state.refreshStatus()
+        }
+    }
+
+    private func logOut() {
+        isWorking = true
+        message = nil
+        Task {
+            if await !ChatGPTAccount.logOut() {
+                message = "この iPhone からは消しましたが、OpenAI 側の取り消しを確かめられませんでした。ChatGPT の設定で kakitori の接続を外してください"
+            }
+            isWorking = false
+            state.refreshStatus()
+        }
     }
 }
 

@@ -14,7 +14,7 @@ final class KeyboardViewController: UIInputViewController {
         case recording
         /// 録音を止めて、確定した文字起こしを待っている
         case finalizing
-        /// 認識結果を Claude API で整えている
+        /// 認識結果を AI で整えている
         case polishing
         /// 選んだ文への指示の結果（答え・直した文）を出して、押されるのを待っている
         case reviewing
@@ -84,7 +84,7 @@ final class KeyboardViewController: UIInputViewController {
     /// 直前の文を入れたときの、カーソルより後ろの文
     private var lastContextAfter = ""
     private var polishMode = PolishMode.saved
-    /// 整形がオンで API キーもある。どちらかが無ければモードを出さない
+    /// 整形がオンで、選んだ AI の準備もできている。どちらかが無ければモードを出さない
     private var canPolish = false
     /// 直前の入力を残した履歴の ID。「認識結果に戻す」で記録も書き換える
     private var lastHistoryID: UUID?
@@ -467,6 +467,8 @@ final class KeyboardViewController: UIInputViewController {
         haptic = UIImpactFeedbackGenerator(style: .medium, view: keyboardView)
         haptic?.prepare()
         live.reset()
+        // 話している間にログインの更新を済ませ、話し終えた後に待たせない
+        if canPolish, case .chatGPT = AIAccess.current { Task { try? await ChatGPTAccount.accessToken() } }
         edit = editing
         session.start(isInstruction: editing != nil)
     }
@@ -491,14 +493,14 @@ final class KeyboardViewController: UIInputViewController {
         guard PolishSetting.isEnabled else {
             return insert(text, raw: raw, isTest: isTest, notice: "入力しました（\(text.count)文字）")
         }
-        guard let apiKey = APIKeyStore.read() else {
-            return insert(text, raw: raw, isTest: isTest, notice: "APIキーが未設定のため、そのまま入力しました")
+        guard let access = AIAccess.current else {
+            return insert(text, raw: raw, isTest: isTest, notice: "\(AIProvider.current.missingNotice)、そのまま入力しました")
         }
-        polish(text, raw: raw, isTest: isTest, apiKey: apiKey)
+        polish(text, raw: raw, isTest: isTest, access: access)
     }
 
     private func updateCanPolish() {
-        canPolish = hasFullAccess && PolishSetting.isEnabled && APIKeyStore.read() != nil
+        canPolish = hasFullAccess && PolishSetting.isEnabled && AIAccess.current != nil
     }
 
     /// 録音中の文を渡して、話の切れ目ごとに整えさせる。画面外では送らない
@@ -512,7 +514,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private var usesLive: Bool { canPolish && LivePolishSetting.isEnabled }
 
-    private func polish(_ text: String, raw: String, isTest: Bool, apiKey: String,
+    private func polish(_ text: String, raw: String, isTest: Bool, access: AIAccess,
                         replacing old: String? = nil) {
         let mode = polishMode
         let words = WordDictionary.allWords
@@ -530,7 +532,7 @@ final class KeyboardViewController: UIInputViewController {
                 if let ready {
                     result = .success(ready)
                 } else {
-                    result = .success(try await TextPolisher.polish(text, mode: mode, words: words, apiKey: apiKey))
+                    result = .success(try await TextPolisher.polish(text, mode: mode, words: words, access: access))
                 }
             } catch {
                 result = .failure(error)
@@ -563,14 +565,14 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 直前に入力した文を、いまのモードで整え直す。整うまでは入力欄の文を変えない
     private func redo() {
-        guard let old = lastInserted, let apiKey = APIKeyStore.read() else { return }
+        guard let old = lastInserted, let access = AIAccess.current else { return }
         guard isBeforeCursor(old) else {
             lastInserted = nil
             restorableRaw = nil
             return finishSession(notice: "カーソルの前が変わったため、入れ直せません")
         }
         polish(WordDictionary.apply(lastRaw, words: WordDictionary.words), raw: lastRaw, isTest: lastIsTest,
-               apiKey: apiKey, replacing: old)
+               access: access, replacing: old)
     }
 
     /// 入れ直しの結果で、入力欄の文を置き換える
@@ -693,9 +695,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 聞き取った指示を送る。返ってきても、押されるまで入力欄は変えない
     private func sendEdit(_ raw: String) {
-        guard var current = edit, let apiKey = APIKeyStore.read() else {
+        guard var current = edit, let access = AIAccess.current else {
             edit = nil
-            return finishSession(notice: "APIキーが未設定のため、変えていません")
+            return finishSession(notice: "\(AIProvider.current.missingNotice)、変えていません")
         }
         let instruction = WordDictionary.apply(raw, words: WordDictionary.words)
         let words = WordDictionary.allWords
@@ -711,7 +713,7 @@ final class KeyboardViewController: UIInputViewController {
             let result: Result<TextPolisher.Reply, Error>
             do {
                 result = .success(try await TextPolisher.edit(original, instruction: instruction, words: words,
-                                                              apiKey: apiKey))
+                                                              access: access))
             } catch {
                 result = .failure(error)
             }
@@ -1420,7 +1422,7 @@ extension KeyboardViewController: DictationSessionOwner {
 
     func dictationHostBecameActive() {
         guard isOnScreen else { return }
-        // 本体アプリで整形の設定や API キーを変えて戻ったとき
+        // 本体アプリで整形の設定や AI を変えて戻ったとき
         updateCanPolish()
         selection = readSelection()
         session.syncAppRecording()
