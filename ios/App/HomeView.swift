@@ -9,26 +9,36 @@ struct HomeView: View {
         let today = state.stat(on: Date())
         let pending = state.pendingSetupCount
         ThemedScreen {
-            GlassHeader(title: "kakitori") {
+            ScreenHeader(title: "kakitori") {
                 HeaderPill(text: pending == 0 ? "準備OK" : "準備 あと\(pending)つ", dot: pending == 0)
             }
         } content: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(DateText.day(Date()))
-                    .font(.subheadline)
+                    .font(Theme.font(.subheadline))
                     .foregroundStyle(Theme.subtext)
-                Text(today.characters == 0 ? "今日はまだ白紙です" : "今日は \(today.characters.formatted())文字")
-                    .font(Theme.display(32, relativeTo: .largeTitle))
-                    .foregroundStyle(Theme.ink)
+                Group {
+                    if today.characters == 0 {
+                        Text("今日はまだ白紙です")
+                            .font(Theme.font(30, .heavy, relativeTo: .largeTitle))
+                    } else {
+                        // 数字だけを大きくする
+                        let number = Text(today.characters.formatted())
+                            .font(Theme.font(52, .heavy, relativeTo: .largeTitle))
+                        Text("今日は \(number) 文字")
+                            .font(Theme.font(.body, .bold))
+                    }
+                }
+                .foregroundStyle(Theme.ink)
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 4)
 
             if state.historyEnabled && !state.historyNoticeSeen {
                 HistoryNoticeCard()
-            } else if !state.autoWords.isEmpty && !state.autoWordsNoticeSeen {
-                // 履歴を残さない設定でも、前の履歴から登録した語があれば知らせる
-                AutoWordsNoticeCard()
+            } else if state.needsWordSendNotice {
+                // 履歴を残さない設定でも、前の履歴から送る語や登録した語があれば知らせる
+                WordSendNoticeCard()
             }
 
             if pending > 0 { SetupCard() }
@@ -82,8 +92,6 @@ private struct ManuscriptCard: View {
                     }
                 }
             }
-            .padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.grid, lineWidth: 1.5))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("原稿用紙 \(sheet)枚目、\(filled)マス書いてあります")
 
@@ -93,7 +101,7 @@ private struct ManuscriptCard: View {
                 if characters > 0 { Text("\(count)回入力 ·") }
                 Text("タップで試し書き").foregroundStyle(Theme.tint)
             }
-            .font(.footnote)
+            .font(Theme.font(.footnote))
             .foregroundStyle(Theme.subtext)
         }
         .card()
@@ -121,12 +129,12 @@ private struct ManuscriptCell: View {
             .overlay {
                 if let letter {
                     Text(String(letter))
-                        .font(Theme.mincho(11.5))
+                        .font(Theme.cell(11.5))
                         .minimumScaleFactor(0.5)
                         .foregroundStyle(Theme.ink)
                 }
             }
-            .overlay(Rectangle().stroke(Theme.grid, lineWidth: 0.6))
+            .overlay(Rectangle().stroke(Theme.grid, lineWidth: 1))
     }
 }
 
@@ -148,7 +156,7 @@ private struct WeekCard: View {
                             .fill(isToday ? Theme.accent : Theme.muted)
                             .frame(height: max(4, 56 * CGFloat(day.stat.characters) / CGFloat(most)))
                         Text(DateText.weekday(day.date))
-                            .font(.caption.weight(isToday ? .semibold : .regular))
+                            .font(Theme.font(.caption, isToday ? .bold : .regular))
                             .foregroundStyle(isToday ? Theme.ink : Theme.subtext)
                     }
                     .frame(maxWidth: .infinity)
@@ -215,7 +223,7 @@ private struct SetupCard: View {
             }
             if !state.keyboardSeen {
                 Text("設定 > 一般 > キーボード > キーボード > 新しいキーボードを追加 で kakitori を追加し、フルアクセスをオンにしてください。一度キーボードを開くと「済み」になります。")
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
                     .padding(.top, 8)
             }
@@ -232,14 +240,18 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。残したくないときは設定で止められます。")
-                .font(.footnote)
+            Text("話して入力した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
+                .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
-                Button("わかった") { close() }
+                Button("わかった") {
+                    state.historyNoticeSeen = true
+                    state.wordSendNoticeSeen = true
+                }
                     .buttonStyle(AccentButtonStyle())
+                // 止めるために開く人がいるので、単語の送信はまだ確認済みにしない
                 Button("設定を開く") {
-                    close()
+                    state.historyNoticeSeen = true
                     state.tab = .settings
                 }
                 .buttonStyle(AccentButtonStyle(prominent: false))
@@ -247,30 +259,21 @@ private struct HistoryNoticeCard: View {
         }
         .card(padding: 14)
     }
-
-    /// この案内は単語の送信にも触れているので、そちらの案内も見たことにする
-    private func close() {
-        state.historyNoticeSeen = true
-        state.autoWordsNoticeSeen = true
-    }
 }
 
-private struct AutoWordsNoticeCard: View {
+private struct WordSendNoticeCard: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardLabel(title: "単語帳に自動で登録した語があります", detail: nil)
-            Text("履歴によく出る固有名詞を単語帳に自動で登録しています。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。送りたくない語は、設定の単語帳で削除できます。")
-                .font(.footnote)
+            CardLabel(title: "よく出る固有名詞を単語帳に登録します", detail: nil)
+            Text("履歴によく出る固有名詞を単語帳に自動で登録します。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。判定の送信は「わかった」を押すまで始めません。送りたくないときは設定で整形をオフにでき、登録した語は単語帳で削除できます。")
+                .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
-                Button("わかった") { state.autoWordsNoticeSeen = true }
+                Button("わかった") { state.wordSendNoticeSeen = true }
                     .buttonStyle(AccentButtonStyle())
-                Button("設定を開く") {
-                    state.autoWordsNoticeSeen = true
-                    state.tab = .settings
-                }
+                Button("設定を開く") { state.tab = .settings }
                 .buttonStyle(AccentButtonStyle(prominent: false))
             }
         }
@@ -286,8 +289,8 @@ private struct SettingTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(Theme.subtext)
-            Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.subtext)
+            Text(value).font(Theme.font(.subheadline, .bold)).foregroundStyle(Theme.ink)
         }
         .card(padding: 13)
         .accessibilityElement(children: .combine)
@@ -302,10 +305,10 @@ private struct RecentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("最近の入力").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text("最近の入力").font(Theme.font(.subheadline, .bold)).foregroundStyle(Theme.ink)
                 Spacer()
                 Button("すべて見る") { state.tab = .history }
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.tint)
             }
             .padding(.bottom, 4)
@@ -330,10 +333,10 @@ struct EntryText: View {
                     Text(DateText.time(entry.date))
                     Text("\(entry.text.count)文字")
                     if entry.raw != nil {
-                        Text("修正あり").fontWeight(.semibold).foregroundStyle(Theme.tint)
+                        Text("修正あり").font(Theme.font(.caption, .bold)).foregroundStyle(Theme.tint)
                     }
                 }
-                .font(.caption)
+                .font(Theme.font(.caption))
                 .foregroundStyle(Theme.subtext)
                 Text(entry.text)
                     .foregroundStyle(Theme.ink)
@@ -350,10 +353,10 @@ struct CardLabel: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(title).font(Theme.font(.subheadline, .bold)).foregroundStyle(Theme.ink)
             Spacer()
             if let detail {
-                Text(detail).font(.footnote).foregroundStyle(Theme.subtext)
+                Text(detail).font(Theme.font(.footnote)).foregroundStyle(Theme.subtext)
             }
         }
     }

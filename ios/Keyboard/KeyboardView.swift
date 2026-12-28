@@ -79,7 +79,7 @@ final class KeyboardView: UIView {
     static let keyColor = dynamic(light: .white, dark: UIColor(white: 0.42, alpha: 1))
     static let functionKeyColor = dynamic(
         light: UIColor(red: 0.67, green: 0.69, blue: 0.74, alpha: 1), dark: UIColor(white: 0.28, alpha: 1))
-    /// 選んだ文を直すときの色。本体アプリの浅葱（`Theme.tint`）と同じ
+    /// 選んだ文を直すときの色（浅葱）。本体アプリの配色（#208）とは別
     static let editColor = dynamic(light: UIColor(red: 0x17 / 255, green: 0x6B / 255, blue: 0x7D / 255, alpha: 1),
                                    dark: UIColor(red: 0x8A / 255, green: 0xD3 / 255, blue: 0xDD / 255, alpha: 1))
     private static let onEditColor = dynamic(

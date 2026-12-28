@@ -6,10 +6,11 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 - `issue-<番号>` を `develop` から切り、`develop` 向けに PR を出す。ブランチ名から Issue を特定するので、この命名を崩さない（`.github/workflows/issue-labels.yml` が進捗を IssueDeck へ報告する）
 - develop 向け PR が `develop` と競合したら `.github/workflows/claude-conflict-resolve.yml` が解消する（Linux で動くので Swift はビルドしない）
+- 自動修復（#223。どれも Linux で動くので Swift はビルドしない）: CI の失敗は `claude-ci-fix.yml`、レビューの「要修正」は `claude-review-fix.yml`（レビューが人の判断は要らないと印を付けた指摘は自動で2回まで直し、ほかは人の確認で止まる。IssueDeck の「PRを自動修正」でも起動できる）、版上げ・リリースの PR は `claude-pr-repair.yml`
 - develop 向け PR は `.github/workflows/claude-review-develop.yml` が判定する。方針は `merge-policy: relaxed`（ほかのリポジトリと同じ。#63）。リスクのあるパス（`.entitlements`・`ios/project.yml`・`Info.plist`・`version.json`・`.github/workflows/**` など）に触れた PR は必ず AI レビューにかかるが、それだけでは止まらない。AI レビューで要確認・要修正になった PR は人の確認（`00.check-user`＋`01.check-merge`）で止まり、それ以外は自動マージされる。本番（main）へは IssueDeck の公開画面で人が公開したときだけ入る
 - `main` へ入ると `.github/workflows/ios-testflight.yml` が GitHub の macOS ランナーでビルドし、TestFlight の内部テストグループへ配布する（iPhone は TestFlight の自動アップデートで入れ替わる）。初期設定（App Store Connect へのアプリ登録・内部グループ）は #3。急ぐときや TestFlight を通さず試すときは、Mac mini で `ios/scripts/install-on-iphone.sh`
 - Xcode は ITMS-90725（2027年4月以降は iOS 27 SDK＝Xcode 27 以降でないと TestFlight へ上げられない。#72）に備え、リポジトリ変数 `KAKITORI_XCODE_VERSION`（例 `27.0`）で切り替えられる。ランナーのイメージに Xcode 27 が入ったら設定し、Mac mini も `xcode-select` で上げる
-- アプリアイコン（`ios/App/Assets.xcassets`）は仮のもの。TestFlight へ上げるのに要るので消さない
+- アプリアイコン（`ios/App/Assets.xcassets`）は山吹地に「声の波と入力カーソル」（#208）。TestFlight へ上げるのに要るので消さない
 
 ## リリース
 
@@ -47,7 +48,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `LivePolisher.swift` — 録音中に、話の切れ目（0.8秒）か60文字たまるごとに全文を整え、帯に出す（整えた文は通常の色、まだの続きは灰色。#195）。入力欄には止めるまで入れない。止めたときの文が整え済みならそれを入力し、違えば全文を整え直す。画面外では送らない。設定の「話しながら直す」でオフにできる。間隔の値は仮で、体感・利用料・メモリは実機で未確認
   - `LastInput.swift` — 直前の音声入力。カーソルが当たっておらず文が入らなかったときに、帯の「コピー」で取り出せる（#168）。拡張の中に10分だけ保存し、次の音声入力で置き換える。試し書きの文は保存しない
 - `ios/App/` — 本体アプリ（SwiftUI）。ホーム・履歴・AI・設定の4タブ（`ContentView.swift`）。録音は試験中の方式（#160）だけ
-  - `Theme.swift` — 色（藍・浅葱・山吹）・明朝の見出し・声の波紋の背景・リキッドグラスのヘッダー（`glassEffect`）。見た目はここに寄せる
+  - `Theme.swift` — 色（無地の白・黒に山吹）・書体・見出し・カード。見た目はここに寄せる（#208）。文字は同梱の LINE Seed JP（`App/Fonts/`。`project.yml` の `UIAppFonts` に登録）で、`Theme.font(_:_:)` で指定する。標準の `.font(.footnote)` などは iOS の書体になるので使わない。List・Form の見出しと補足も明示する。キーボードはメモリを増やさないため iOS 標準の書体のまま
   - `TestTypingView.swift` — 原稿用紙のタップで開く試し書き。開いている間は `TestTyping`（`ios/Shared/Shared.swift`）の印を書き続け、キーボードはその間に話した・打ち始めた内容を履歴・集計・打った語に残さない（#101。判定は記録時ではなく話し始め・打ち始め）
   - `AppState.swift` — 4画面が共有する状態。履歴と集計はキーボードが書くので、前面に戻るたびに読み直す
 - `ios/Shared/` — 両方で使う App Group・共有ログ・音声認識の共通設定・API キーの Keychain
@@ -56,8 +57,8 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `TextPolisher.swift` — 認識結果を Claude API で整える（単語の固有名詞の判定も同じ通信を使うので、本体アプリにも入る。#212）。モード（`PolishMode`。会話・メモ・Issue。帯の左下のボタンのタップで順に替えるか長押しの一覧から選び、拡張の中に覚える）ごとのプロンプトは `eval/prompts/` の `rules.txt`・`memo.txt`・`issue.txt` と同じ文面（`check-project.py` が点検する）。変えるときは先に `eval/` で確かめる。入力した後にモードを替えると、認識結果から整え直して置き換えられる（#164）
     - 選んだ文を声で直す（#198）: 入力欄で文を選ぶと「声で直す」が出て、話した指示（`eval/prompts/edit.txt`）で選んだところだけを置き換える。整形が使えない・パスワードの欄・まだ入力していない文があるときは出さない。指示が分からない・失敗した・待つ間に選択が変わったときは文を変えない。指示の録音は `DictationSession` の `isInstruction` で本文と分け、`DictationDraft` に残さず、画面が外れたら取りやめ、`LivePolisher` にも渡さない。直した文は履歴に残さない（「コピー」用の `LastInput` には入る）
     - iOS の選択メニューへの項目の追加と、別のキーボードからの切り替えは、キーボードからはできない。選択の変化がどのアプリでも届くか、長い選択の全文が `selectedText` で返るかは実機で未確認（一部しか返らないと、返らなかった部分が消え、「元に戻す」でも戻らない。2,000文字を超える選択は断る）
-  - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、合計100語まで）。履歴に3回以上出るカタカナ語・英字の語のうち固有名詞は自動で登録し（50語まで。音声入力のたびにキーボードが、前面に戻るたびに本体アプリが履歴から求め直す）、間違いは人が消す（消した語は自動では戻さない。#186）。固有名詞かは、本体アプリが整形オンのときに未判定の語だけを API へ送って判定し（`eval/prompts/proper.txt`）、結果を覚える。漢字の固有名詞は対象外（送る語が大きく増えるため。#212）。端末の `NLTagger` は日本語の固有表現を判定できない（macOS で確認）。手で打った語は、登録すると整形で外部へ送ることになるので自動では登録せず候補に出す。キーボードが確定した認識結果の置き換え（自分で登録した語だけ）と整形の指示（全部）に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
-  - `AIUsage.swift` — 整形に使うモデルの名前・単価と、日ごと・モデルごとのトークン数（App Group の UserDefaults、60日分。文の内容は持たない）。キーボードが API の応答の `usage` を足し、本体アプリの「AI」が単価を掛けて利用料の目安にする。モデルを替えるときは単価も公式の価格で直し、前のモデルを `AIModel.all` に残す。試し書きの整形も費用がかかるので数える（#165）
+  - `WordDictionary.swift` — 単語帳（App Group の UserDefaults、合計100語まで）。履歴に3回以上出るカタカナ語・英字の語のうち固有名詞は自動で登録し（50語まで。音声入力のたびにキーボードが、前面に戻るたびに本体アプリが履歴から求め直す）、間違いは人が消す（消した語は自動では戻さない。#186）。固有名詞かは、ホームの単語送信の案内で「わかった」を押した後、本体アプリが整形オンのときに未判定の語だけを API へ送って判定し（`eval/prompts/proper.txt`）、結果を覚える。漢字の固有名詞は対象外（送る語が大きく増えるため。#212）。端末の `NLTagger` は日本語の固有表現を判定できない（macOS で確認）。手で打った語は、登録すると整形で外部へ送ることになるので自動では登録せず候補に出す。キーボードが確定した認識結果の置き換え（自分で登録した語だけ）と整形の指示（全部）に使う。`SpeechTranscriber` は単語の一覧（`contextualStrings`）を無視するとされるため、認識には渡さない（#86。実機では未確認）
+  - `AIUsage.swift` — 整形に使うモデルの名前・単価と、日ごと・モデルごとのトークン数（App Group の UserDefaults、60日分。文の内容は持たない）。キーボードと本体アプリが API の応答の `usage` を足し（書き手ごとに別のキーにして読むときに合算する。同じキーだと加算が消える）、本体アプリの「AI」が単価を掛けて利用料の目安にする。モデルを替えるときは単価も公式の価格で直し、前のモデルを `AIModel.all` に残す。試し書きの整形も費用がかかるので数える（#165）
   - `InputHistory.swift` — 入力した文の履歴（App Group の `History/` に 1 件 1 ファイル、新しい500件まで、ファイル保護・バックアップ対象外）と日ごとの集計（本文を持たないので履歴を消しても残る）。キーボードが `insert()` で書く
 - `ios/POC-RESULTS.md` — PoC の検証結果。どの方式が実機で動き、どれが動かなかったか（理由とエラーコード付き）
 

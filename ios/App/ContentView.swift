@@ -13,7 +13,7 @@ struct ContentView: View {
             Tab("履歴", systemImage: "clock", value: AppTab.history) {
                 NavigationStack { HistoryView() }
             }
-            Tab("AI", systemImage: "sparkles", value: AppTab.ai) {
+            Tab("AI", systemImage: "chart.bar", value: AppTab.ai) {
                 NavigationStack { AIView() }
             }
             Tab("設定", systemImage: "slider.horizontal.3", value: AppTab.settings) {
