@@ -27,6 +27,11 @@ struct SettingsView: View {
                 Text("前の文に合わせる（試験中）").font(Theme.font(.body))
                 CapsulePicker(selection: $state.neuralKanaModel,
                               options: [(.off, "オフ"), (.xsmall, "xsmall"), (.small, "small")])
+                if let stopped = state.stoppedNeuralKanaModel, stopped == state.neuralKanaModel {
+                    Text("\(stopped.rawValue) は読み込みの途中で止まったため、今は使わず辞書だけで変換しています。もう一度試すときは、上の \(stopped.rawValue) を押し直してください")
+                        .font(Theme.font(.footnote))
+                        .foregroundStyle(Theme.danger)
+                }
             }
             .card(padding: 12)
             SectionNote("カーソルの前の文を使って漢字を選びます。端末内だけで行い、外へは送りません。small の方が正確で、メモリを多く使います。キーボードが落ちるときはオフにしてください。読み込みの途中で止まった方は、選び直すまで使いません")
@@ -128,6 +133,8 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 12)
         }
+        // 試し書きでキーボードが止めた分は、前面に戻らなくてもここで反映する
+        .onAppear { state.refreshStatus() }
         .confirmationDialog("履歴をすべて削除しますか？", isPresented: $confirmingDeleteAll, titleVisibility: .visible) {
             Button("すべて削除", role: .destructive) { state.deleteAllHistory() }
         } message: {

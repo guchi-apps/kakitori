@@ -390,7 +390,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func renderCandidates(keepingPosition: Bool = false) {
         kanaPad.showCandidates(composer.candidates.map(\.text), selected: composer.selected,
-                               composing: !composer.isEmpty, keepingPosition: keepingPosition)
+                               reading: composer.reading, keepingPosition: keepingPosition)
     }
 
     // MARK: - 話すボタン
