@@ -333,15 +333,25 @@ enum TextPolisher {
                                       maxTokens: maxTokensForEdit(characters: selection.count), access: access)
         if text.contains(unclearOutput) { throw Failure.unclear }
         if text.hasPrefix(answerMark) {
-            let answer = text.dropFirst(answerMark.count)
+            let answer = removingStrayTag(from: text.dropFirst(answerMark.count)
                 .replacingOccurrences(of: "</answer>", with: "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: .whitespacesAndNewlines), selection: selection)
             guard !answer.isEmpty else { throw Failure.badResponse }
             return .answer(answer)
         }
         // 消す指示なら <empty> が返る決まりなので、本当に空の応答で文を消さない
         guard !text.isEmpty else { throw Failure.badResponse }
         return .rewrite(text == PolishMode.emptyOutput ? "" : head + text + tail)
+    }
+
+    /// 答えの末尾に残った、対になる開きタグの無い閉じタグ（`</final>` など）を外す。選んだ文にあるタグは残す
+    private static func removingStrayTag(from answer: String, selection: String) -> String {
+        guard let tag = answer.range(of: "</[A-Za-z_]+>$", options: .regularExpression) else { return answer }
+        let closing = String(answer[tag])
+        let opening = "<" + closing.dropFirst(2).dropLast()
+        guard !selection.contains(closing), !selection.contains(opening),
+              !answer[..<tag.lowerBound].contains(opening) else { return answer }
+        return answer[..<tag.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// `words` のうち固有名詞を返す。送るのは語だけ
@@ -415,18 +425,27 @@ enum TextPolisher {
 
     /// `store: false` と `stream: true` が必須で、出力の長さの上限は指定できない
     private static func completeWithChatGPT(system: String, message: String, limit: TimeInterval) async throws -> String {
-        let token = try await ChatGPTAccount.accessToken()
-        let (data, status) = try await post("\(ChatGPTAccount.resource)/responses", headers: [
-            "authorization": "Bearer \(token)",
-        ], body: [
-            "model": AIModel.chatGPTPlan.id,
-            "reasoning": ["effort": "none"],
-            "instructions": system,
-            "input": [["role": "user", "content": message]],
-            "store": false,
-            "stream": true,
-        ], limit: limit)
+        func request(_ token: String) async throws -> (Data, Int) {
+            try await post("\(ChatGPTAccount.resource)/responses", headers: [
+                "authorization": "Bearer \(token)",
+            ], body: [
+                "model": AIModel.chatGPTPlan.id,
+                "reasoning": ["effort": "none"],
+                "instructions": system,
+                "input": [["role": "user", "content": message]],
+                "store": false,
+                "stream": true,
+            ], limit: limit)
+        }
+        var token = try await ChatGPTAccount.accessToken()
+        var (data, status) = try await request(token)
+        // 期限内でも使えなくなることがある。更新して1回だけやり直し、それでも 401 ならログインが切れた扱いにする
+        if status == 401 {
+            token = try await ChatGPTAccount.accessToken(replacing: token)
+            (data, status) = try await request(token)
+        }
         guard status == 200 else {
+            if status == 401 { ChatGPTAccount.reject(token) }
             throw planFailure(code: ChatGPTAccount.errorCode(in: data), status: status)
         }
 

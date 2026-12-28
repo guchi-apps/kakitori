@@ -26,6 +26,10 @@ enum ChatGPTAccount {
         /// 更新のたびに入れ替わる。もう使えないと分かったら nil
         var refreshToken: String?
         var expiresAt: Date?
+        /// 更新した直後のトークンでも API が 401 を返した。ログアウトで取り消せるように、トークンは残す
+        var isRejected: Bool?
+
+        var isUsable: Bool { refreshToken != nil && isRejected != true }
 
         fileprivate var freshAccessToken: String? { token(validFor: 300) }
 
@@ -52,7 +56,10 @@ enum ChatGPTAccount {
         item.read().flatMap { try? JSONDecoder().decode(Credential.self, from: $0) }
     }
 
-    static var isLoggedIn: Bool { credential?.refreshToken != nil }
+    static var isLoggedIn: Bool { credential?.isUsable == true }
+
+    /// ログインした記録がある。ログインが切れた後も、別のアカウントへ替えるにはログアウトが要る
+    static var isRegistered: Bool { credential?.clientID != nil }
 
     static func save(_ credential: Credential) -> OSStatus {
         guard let data = try? JSONEncoder().encode(credential) else { return errSecParam }
@@ -63,16 +70,27 @@ enum ChatGPTAccount {
 
     // MARK: - トークンの更新
 
-    /// 期限が近ければ更新して返す
-    static func accessToken() async throws -> String {
-        guard let credential, credential.refreshToken != nil else { throw TextPolisher.Failure.needsLogin }
-        if let token = credential.freshAccessToken { return token }
+    /// 期限が近ければ更新して返す。`rejected`（API が 401 を返したトークン）は、期限内でも使わずに更新する
+    static func accessToken(replacing rejected: String? = nil) async throws -> String {
+        guard let credential, credential.isUsable else { throw TextPolisher.Failure.needsLogin }
+        if let token = credential.freshAccessToken, token != rejected { return token }
         // 途中で取り消すと、入れ替わった後のトークンを受け取れずログインが切れる。呼び出し元の取り消しから切り離す
-        return try await Task.detached { try await refresh() }.value
+        return try await Task.detached { try await refresh(replacing: rejected) }.value
+    }
+
+    /// 更新した後のトークンでも 401 だったときに、ログインが切れた扱いにする
+    static func reject(_ token: String) {
+        // 札を取れないときは、もう一方が更新かログアウトをしている。上書きしないで次の機会に任せる
+        let owner = UUID().uuidString
+        guard RefreshLease.acquire(owner) else { return }
+        defer { RefreshLease.release(owner) }
+        guard var current = credential, current.accessToken == token else { return }
+        current.isRejected = true
+        _ = save(current)
     }
 
     /// 更新するとリフレッシュトークンも入れ替わるので、本体アプリとキーボードの中で1つだけが行う
-    private static func refresh() async throws -> String {
+    private static func refresh(replacing rejected: String?) async throws -> String {
         let activity = ExpiringActivity(reason: "ChatGPT のログインの更新")
         defer { activity.end() }
 
@@ -80,7 +98,7 @@ enum ChatGPTAccount {
         let deadline = Date().addingTimeInterval(12)
         while !RefreshLease.acquire(owner) {
             try await Task.sleep(for: .milliseconds(200))
-            if let token = credential?.freshAccessToken { return token }
+            if let token = credential?.freshAccessToken, token != rejected { return token }
             if Date() > deadline { throw TextPolisher.Failure.timeout }
         }
         defer { RefreshLease.release(owner) }
@@ -89,7 +107,7 @@ enum ChatGPTAccount {
         guard var current = credential, let used = current.refreshToken, let clientID = current.clientID else {
             throw TextPolisher.Failure.needsLogin
         }
-        if let token = current.freshAccessToken { return token }
+        if let token = current.freshAccessToken, token != rejected { return token }
         do {
             let tokens = try await requestTokens([
                 "grant_type": "refresh_token", "client_id": clientID, "refresh_token": used,
@@ -101,7 +119,7 @@ enum ChatGPTAccount {
         } catch let error as OAuthError {
             SharedLog.add("chatgpt", "ログインの更新に失敗: \(error.code)")
             guard unusableCodes.contains(error.code) else {
-                if let token = current.token(validFor: 30) { return token }
+                if let token = current.token(validFor: 30), token != rejected { return token }
                 throw TextPolisher.Failure.badResponse
             }
             // 使えないと言われたのが今のトークンのときだけ、ログインが切れた扱いにする
@@ -114,7 +132,7 @@ enum ChatGPTAccount {
             throw TextPolisher.Failure.needsLogin
         } catch let error as URLError {
             // 通信の失敗ではログイン情報を消さない。期限の前なら今のトークンで続ける
-            if let token = current.token(validFor: 30) { return token }
+            if let token = current.token(validFor: 30), token != rejected { return token }
             throw TextPolisher.Failure(error)
         }
     }
@@ -193,6 +211,7 @@ extension ChatGPTAccount.Credential {
         refreshToken = tokens.refreshToken ?? refreshToken
         idToken = tokens.idToken ?? idToken
         expiresAt = Date().addingTimeInterval(tokens.expiresIn)
+        isRejected = nil
     }
 }
 

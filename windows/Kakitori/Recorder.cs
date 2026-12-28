@@ -1,0 +1,53 @@
+using Kakitori.Core;
+using NAudio.Wave;
+
+namespace Kakitori;
+
+/// <summary>既定のマイクで録音する。音声はメモリにだけ持つ</summary>
+internal sealed class Recorder
+{
+    private WaveIn? input;
+    private MemoryStream buffer = new();
+    private TaskCompletionSource<Exception?> stopped = new();
+
+    public void Start()
+    {
+        var device = new WaveIn { WaveFormat = new WaveFormat(Audio.SampleRate, 16, 1) };
+        var data = new MemoryStream();
+        var done = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        device.DataAvailable += (_, e) =>
+        {
+            lock (data) data.Write(e.Buffer, 0, e.BytesRecorded);
+        };
+        device.RecordingStopped += (_, e) => done.TrySetResult(e.Exception);
+        try
+        {
+            device.StartRecording();
+        }
+        catch
+        {
+            device.Dispose();
+            throw;
+        }
+        (input, buffer, stopped) = (device, data, done);
+    }
+
+    /// <summary>録音を止めて、最後のかたまりまで受け取ってから返す</summary>
+    public async Task<float[]> StopAsync()
+    {
+        if (input is not { } device) return [];
+        input = null;
+        device.StopRecording();
+        var error = await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        device.Dispose();
+        if (error is not null) throw error;
+        lock (buffer) return Audio.ToSamples(buffer.ToArray());
+    }
+
+    public void Cancel()
+    {
+        input?.Dispose();
+        input = null;
+        buffer = new MemoryStream();
+    }
+}

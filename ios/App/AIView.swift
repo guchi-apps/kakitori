@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 
 /// 整形に使っている AI のモデルと、使用量・利用料の目安。記録はキーボードが書く（`AIUsage`）
@@ -82,9 +83,31 @@ struct AIView: View {
             }
             .card(padding: 2)
             SectionNote("トークン数と単価から計算した目安です。時間切れや中断で結果を受け取れなかった分は含みません。ChatGPT の分は回数とトークン数だけを足し、金額には入れません。正確な請求額は Claude Console で確認してください。")
+
+            SectionTitle("ステータスハブ")
+            NavigationLink {
+                UsageSendView()
+            } label: {
+                CardRow(title: "使用量を送る", divider: false) { Text("\(usageSummary) ›") }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .card(padding: 2)
+            SectionNote("日付・モデル名・回数・トークン数だけを AIDE へ送り、ステータスハブに表示します。話した内容や入力した文は送りません。")
         }
         // 試し書きの整形も数えるので、アプリを離れなくても増える
         .onAppear { state.refreshAIUsage() }
+    }
+
+    private var usageSummary: String {
+        guard state.hasUsageToken else { return "未設定" }
+        if state.usageSendStatus.error != nil { return "送れませんでした" }
+        return state.usageSendStatus.sentAt.map { "送信済み \(Self.sentAt($0))" } ?? "未送信"
+    }
+
+    /// 今日なら時刻、それより前は日付と時刻
+    fileprivate static func sentAt(_ date: Date) -> String {
+        Calendar.current.isDateInToday(date) ? DateText.time(date) : "\(DateText.day(date)) \(DateText.time(date))"
     }
 
     /// トークン数の下に、その分の金額を添える
@@ -105,6 +128,76 @@ struct AIView: View {
     }
 }
 
+// MARK: - ステータスハブへの送信
+
+private struct UsageSendView: View {
+    @Environment(AppState.self) private var state
+    @State private var input = ""
+    @State private var error: String?
+    @State private var isSending = false
+
+    var body: some View {
+        let status = state.usageSendStatus
+        Form {
+            Section {
+                LabeledContent("状態", value: !state.hasUsageToken ? "未設定"
+                    : status.error != nil ? "送れませんでした" : status.sentAt == nil ? "未送信" : "送信済み")
+                if let sentAt = status.sentAt {
+                    LabeledContent("最後に送れた日時", value: AIView.sentAt(sentAt))
+                }
+                SecureField(state.hasUsageToken ? "新しいトークンを貼り付け" : "送信用トークンを貼り付け", text: $input)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("保存して送る") { save() }
+                    .disabled(trimmed.isEmpty || isSending)
+                if state.hasUsageToken {
+                    Button("今すぐ送る") { send() }
+                        .disabled(isSending)
+                    Button("トークンを削除（送るのをやめる）", role: .destructive) { delete() }
+                }
+                if let message = error ?? status.error {
+                    Text(message).foregroundStyle(Theme.danger)
+                }
+            } footer: {
+                Text("1Password の保管庫「apps」の項目「aide」にある kakitori-usage-token を貼ります。この iPhone のキーチェーンに保存し、画面やログには出しません。このトークンでできるのは使用量の書き込みだけです。\n保存すると、整形を使った後と本体アプリを開いたときに送ります。過去の分は60日前まで送ります。")
+                    .font(Theme.font(.footnote))
+            }
+            .listRowBackground(Theme.card)
+        }
+        .tint(Theme.tint)
+        .themedSubpage("ステータスハブ")
+        .onAppear { state.refreshUsageStatus() }
+    }
+
+    private var trimmed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save() {
+        let status = AIUsageSender.saveToken(trimmed)
+        state.refreshUsageStatus()
+        guard status == errSecSuccess else {
+            error = "保存できませんでした（status=\(status)）"
+            return
+        }
+        input = ""
+        send()
+    }
+
+    private func send() {
+        error = nil
+        isSending = true
+        Task {
+            await state.sendUsage(force: true)
+            isSending = false
+        }
+    }
+
+    private func delete() {
+        let status = AIUsageSender.deleteToken()
+        error = status == errSecSuccess ? nil : "削除できませんでした（status=\(status)）"
+        state.refreshUsageStatus()
+    }
+}
+
 // MARK: - ChatGPT のログイン
 
 private struct ChatGPTAccountRows: View {
@@ -121,7 +214,7 @@ private struct ChatGPTAccountRows: View {
                 if isWorking {
                     ProgressView()
                 } else if state.isChatGPTLoggedIn {
-                    Button("ログアウト") { confirmingLogOut = true }.buttonStyle(AccentButtonStyle(prominent: false))
+                    logOutButton
                 } else {
                     Button("ChatGPT で続ける") { logIn() }.buttonStyle(AccentButtonStyle())
                 }
@@ -131,6 +224,10 @@ private struct ChatGPTAccountRows: View {
                     Button("利用枠を管理") { openURL(ChatGPTAccount.usageURL) }
                         .buttonStyle(AccentButtonStyle(prominent: false))
                 }
+            }
+            // ログインが切れた後に別のアカウントへ替えるには、先にログアウトが要る
+            if !state.isChatGPTLoggedIn, state.isChatGPTRegistered, !isWorking {
+                CardRow(title: "別のアカウントを使う") { logOutButton }
             }
             if let message {
                 Text(message)
@@ -148,6 +245,10 @@ private struct ChatGPTAccountRows: View {
         .confirmationDialog("ChatGPT からログアウトしますか？", isPresented: $confirmingLogOut, titleVisibility: .visible) {
             Button("ログアウト", role: .destructive) { logOut() }
         }
+    }
+
+    private var logOutButton: some View {
+        Button("ログアウト") { confirmingLogOut = true }.buttonStyle(AccentButtonStyle(prominent: false))
     }
 
     private func logIn() {
@@ -231,7 +332,7 @@ private struct DailyTokensCard: View {
 
     /// 棒の上は幅が狭いので、少額は記号で書く
     private static func shortDollars(_ value: Double) -> String {
-        value < 0.01 ? "<$0.01" : AIView.dollars(value)
+        value > 0 && value < 0.01 ? "<$0.01" : AIView.dollars(value)
     }
 
     /// 9,800 や 1.5万

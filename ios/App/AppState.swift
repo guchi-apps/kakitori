@@ -87,6 +87,8 @@ final class AppState {
 
     private(set) var hasAPIKey = false
     private(set) var isChatGPTLoggedIn = false
+    /// ログインした記録がある（ログインが切れた後も残る）
+    private(set) var isChatGPTRegistered = false
     /// 選んだ AI を使う準備ができている
     private(set) var isAIReady = false
     private(set) var micGranted = false
@@ -97,6 +99,9 @@ final class AppState {
     private(set) var stats: [String: DayStat] = [:]
     /// 日付 → モデル名 → AI の使用量
     private(set) var aiUsage: [String: [String: AITokens]] = [:]
+    /// ステータスハブへ使用量を送るトークンがある（#210）
+    private(set) var hasUsageToken = false
+    private(set) var usageSendStatus = AIUsageSender.Status()
     /// 単語帳に自分で登録・編集した語
     private(set) var words: [DictionaryWord] = []
     /// キーボードだけで使う登録
@@ -118,11 +123,14 @@ final class AppState {
         refreshAIUsage()
         refreshDictionary()
         await speechModel.refresh()
+        // 認識モデルの確認を通信で待たせないよう、最後に送る
+        await sendUsage()
     }
 
     func refreshStatus() {
         hasAPIKey = APIKeyStore.read() != nil
         isChatGPTLoggedIn = ChatGPTAccount.isLoggedIn
+        isChatGPTRegistered = ChatGPTAccount.isRegistered
         isAIReady = aiProvider == .claude ? hasAPIKey : isChatGPTLoggedIn
         micGranted = Permissions.micGranted
         speechGranted = Permissions.speechGranted
@@ -283,6 +291,17 @@ final class AppState {
 
     func refreshAIUsage() {
         aiUsage = AIUsage.records
+        refreshUsageStatus()
+    }
+
+    func refreshUsageStatus() {
+        hasUsageToken = AIUsageSender.hasToken
+        usageSendStatus = AIUsageSender.status
+    }
+
+    func sendUsage(force: Bool = false) async {
+        await AIUsageSender.send(force: force)
+        refreshUsageStatus()
     }
 
     var aiTokensThisMonth: AITokens {
