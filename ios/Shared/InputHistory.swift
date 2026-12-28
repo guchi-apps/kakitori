@@ -99,6 +99,11 @@ enum InputHistory {
         }
     }
 
+    /// 単語帳に使う文。まだ入力していない文の語は、登録も固有名詞の判定の送信もしない
+    static func enteredTexts(in entries: [HistoryEntry]) -> [String] {
+        entries.filter { $0.isHeld != true }.map(\.text)
+    }
+
     static func delete(_ id: UUID) {
         guard let directory = directory() else { return }
         for name in fileNames(in: directory) where name.contains(id.uuidString) {

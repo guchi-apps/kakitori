@@ -624,7 +624,7 @@ final class KeyboardViewController: UIInputViewController {
         if lastHistoryID != nil {
             // 本体アプリを開かなくても、よく使う語が次の音声入力から効くようにする。履歴を全部読むので裏で行う
             Task.detached(priority: .utility) {
-                WordDictionary.refreshAutoWords(from: InputHistory.load().map(\.text))
+                WordDictionary.refreshAutoWords(from: InputHistory.enteredTexts(in: InputHistory.load()))
             }
         }
         lastIsTest = isTest
