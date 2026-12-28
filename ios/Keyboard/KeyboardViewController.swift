@@ -30,6 +30,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 選んだ文に声で指示している途中（#198・#232）。指示の録音を始めてから、置き換えるか閉じるまで
     private struct Edit {
         let id = UUID()
+        /// `selectedText` が返した文。長い選択では一部だけなので、選択が変わっていないかの確認にだけ使う（#287）
+        let selected: String
+        /// 選んだ文の全体。AI へ送り、「元に戻す」で戻す
         let original: String
         let target: InsertionTarget
         let isTest: Bool
@@ -76,7 +79,15 @@ final class KeyboardViewController: UIInputViewController {
     /// `lastInserted` が声の指示で置き換えた文のとき、直す前の文と、そのときのカーソルの前後。「元に戻す」に使う
     private var replaced: (original: String, target: InsertionTarget)?
     /// 入力欄で選んでいる文。声で指示できない欄や設定では nil
-    private var selection: String?
+    private var selection: String? {
+        didSet {
+            if selection != nil, selection != oldValue { copyBaseline = UIPasteboard.general.changeCount }
+        }
+    }
+    /// 選んでいる文を最初に見た時点のクリップボードの更新回数。これより後のコピーだけを全文として使う（#287）
+    private var copyBaseline = 0
+    /// 読み取ったクリップボード。長押しで押し直したときに、貼り付けの確認をもう一度出さないために持つ
+    private var copiedCache: (changeCount: Int, text: String)?
     private var edit: Edit?
     /// 整形や単語帳で文が変わったときの認識結果。「認識結果に戻す」の対象
     private var restorableRaw: String?
@@ -162,6 +173,8 @@ final class KeyboardViewController: UIInputViewController {
         if hasFullAccess { KeyboardUsage.lastSeen = Date() }
         applyKeyboardAppearance()
         selection = readSelection()
+        // 画面が出る前のコピーは、同じ選択に見えても別の文のものかもしれないので使わない
+        if selection != nil { copyBaseline = UIPasteboard.general.changeCount }
         // 録音中や入れていない文があるときは、声の面を出す
         let saved = UserDefaults.standard.string(forKey: Self.faceKey).flatMap(KeyboardFace.init) ?? .voice
         let holds = heldDraft != nil || DictationDraft.current?.canResume == true
@@ -684,15 +697,71 @@ final class KeyboardViewController: UIInputViewController {
         return selection
     }
 
-    private func startEditing() {
+    /// `previous` は「もう一度指示」の直前の指示。選択がそのままなら、同じ全文を使う
+    private func startEditing(after previous: Edit? = nil) {
         guard phase == .idle else { return }
         selection = readSelection()
-        guard let original = editable, original.count <= TextPolisher.editLimit else { return render() }
+        guard let selected = editable, selected.count <= TextPolisher.editLimit else { return render() }
         // 指示の後に、前の聞き取りを自動で再開しない
         wantsResume = false
-        // アプリが選択の全文を返しているかを、実機で見分けるための記録。本文は残さない
-        SharedLog.add("edit", "声で直す（選択\(original.count)文字）")
-        startRecording(editing: Edit(original: original, target: currentTarget(), isTest: TestTyping.isActive))
+        let target = currentTarget()
+        // 届く文の区切りを実機で見分けるための記録。本文は残さず、空白と文末の記号の番号だけを残す
+        let breaks = Set(selected.filter { $0.isWhitespace || "。．.！？!?…".contains($0) }
+            .flatMap { $0.unicodeScalars.map { String(format: "U+%04X", $0.value) } })
+        SharedLog.add("edit", "声で直す（届いた選択\(selected.count)文字、区切り \(breaks.sorted().joined(separator: " "))）")
+
+        let original: String
+        if SelectionText.isSingleSentence(selected) {
+            original = selected
+        } else if let previous, previous.selected == selected, previous.target == target {
+            original = previous.original
+        } else {
+            let startedAt = Date()
+            let copied: String
+            switch copiedText(of: selected) {
+            case .success(let text): copied = text
+            case .failure(let refusal): return finishSession(notice: refusal.notice)
+            }
+            // 長押しの最中に貼り付けの許可の確認が出ると、指が離れたことを受け取れないかもしれないので、録音を始めない
+            guard talkMode != .hold || Date().timeIntervalSince(startedAt) < 0.5 else {
+                return finishSession(notice: "コピーした文を読みました。もう一度長押ししてください")
+            }
+            guard copied.count <= TextPolisher.editLimit else {
+                return finishSession(
+                    notice: "コピーした文は\(copied.count)文字です。声で指示できるのは\(TextPolisher.editLimit)文字までです")
+            }
+            SharedLog.add("edit", "コピーした全文を使う（\(copied.count)文字）")
+            original = copied
+        }
+        startRecording(editing: Edit(selected: selected, original: original, target: target,
+                                     isTest: TestTyping.isActive))
+    }
+
+    private struct CopyRefusal: Error {
+        let notice: String
+    }
+
+    /// 選んだ後にコピーされた、選択の全文。ここで初めてクリップボードの中身を読む
+    private func copiedText(of selected: String) -> Result<String, CopyRefusal> {
+        let ask = CopyRefusal(notice: "長い選択は全文が届きません。選んだ文を「コピー」してから、もう一度押してください")
+        let pasteboard = UIPasteboard.general
+        let changeCount = pasteboard.changeCount
+        guard changeCount != copyBaseline else { return .failure(ask) }
+        let copied: String
+        if let cache = copiedCache, cache.changeCount == changeCount {
+            copied = cache.text
+        } else if let text = pasteboard.string {
+            copied = text
+            copiedCache = (changeCount, text)
+        } else {
+            return .failure(pasteboard.hasStrings
+                ? CopyRefusal(notice: "コピーした文を読めません。貼り付けを許可して、もう一度押してください") : ask)
+        }
+        guard SelectionText.isFullText(copied, of: selected) else {
+            return .failure(CopyRefusal(
+                notice: "コピーした文が選択と合いません。選んだ文を「コピー」してから、もう一度押してください"))
+        }
+        return .success(copied)
     }
 
     /// 聞き取った指示を送る。返ってきても、押されるまで入力欄は変えない
@@ -764,14 +833,14 @@ final class KeyboardViewController: UIInputViewController {
         case .answer:
             selection = readSelection()
             render()
-            startEditing()
+            startEditing(after: current)
         }
     }
 
     /// 選択がそのまま残っているときだけ置き換える
     private func replaceSelection(_ edit: Edit, with text: String) {
         stopDeletingAll()
-        guard currentTarget() == edit.target, textDocumentProxy.selectedText == edit.original else {
+        guard currentTarget() == edit.target, textDocumentProxy.selectedText == edit.selected else {
             guard !text.isEmpty else { return finishSession(notice: "選択が変わったため、変えていません") }
             keepForCopy(text, isTest: edit.isTest)
             return finishSession(notice: "選択が変わったため、変えていません。直した文は「コピー」で取り出せます")
@@ -837,6 +906,8 @@ final class KeyboardViewController: UIInputViewController {
         // 期限切れで何も無ければ、表示を合わせ直すだけ
         guard hasFullAccess, let text = copyText else { return render() }
         UIPasteboard.general.string = text
+        // キーボードがコピーした文は、選んだ文の全文として扱わない
+        copyBaseline = UIPasteboard.general.changeCount
         if let draft = heldDraft { DictationDraft.update(draft.id) { $0.isCopied = true } }
         didCopy = true
         notice = "コピーしました。欄をタップして貼り付けてください"
@@ -1230,8 +1301,8 @@ final class KeyboardViewController: UIInputViewController {
             } else if let draft {
                 keyboardView.showBand(draft.text ?? draft.raw, style: .settled)
             } else if let selection, selection.count > TextPolisher.editLimit {
-                keyboardView.showBand(
-                    "\(selection.count)文字を選んでいます。声で指示できるのは\(TextPolisher.editLimit)文字までです", style: .hint)
+                let count = SelectionText.isSingleSentence(selection) ? "\(selection.count)文字を選んでいます。" : ""
+                keyboardView.showBand("\(count)声で指示できるのは\(TextPolisher.editLimit)文字までです", style: .hint)
             } else if !hold, AppRecording.isLapsed {
                 // 長押しは、アプリを移ると指が離れて録音が終わるので出さない
                 keyboardView.showBand("今は、アプリを移ると声が途切れます。kakitori を開くと直ります", style: .hint)
