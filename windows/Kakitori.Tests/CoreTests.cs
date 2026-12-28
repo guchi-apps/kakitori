@@ -161,3 +161,65 @@ public class GpuGuardTests : IDisposable
         Assert.EndsWith("\t文字起こし\tGPU\t1.2秒\t録音 6.0秒", lines[^1]);
     }
 }
+
+public class LivePreviewTests
+{
+    private static float[] Voice(double seconds) =>
+        Enumerable.Repeat(0.5f, (int)(Audio.SampleRate * seconds)).ToArray();
+
+    private static float[] Silence(double seconds) => new float[(int)(Audio.SampleRate * seconds)];
+
+    /// <summary>渡された長さ（秒）を文字にする認識の代わり</summary>
+    private static LivePreview Preview() => new((samples, _) =>
+        Task.FromResult($"[{Math.Round((double)samples.Length / Audio.SampleRate)}]"));
+
+    [Fact]
+    public async Task 切れ目で確定して_続きだけを認識する()
+    {
+        var preview = Preview();
+        float[] all = [.. Voice(2), .. Silence(0.8), .. Voice(3)];
+        Assert.Equal("[2][3]", await preview.UpdateAsync(all, default));
+        // 無音の真ん中の近くで切る
+        Assert.InRange(preview.Position, Audio.SampleRate * 2, Audio.SampleRate * 3);
+
+        float[] longer = [.. all, .. Voice(1)];
+        Assert.Equal("[2][4]", await preview.UpdateAsync(longer[preview.Position..], default));
+    }
+
+    [Fact]
+    public async Task 切れ目が無くても長ければ区切る()
+    {
+        var preview = Preview();
+        await preview.UpdateAsync(Voice(20), default);
+        Assert.InRange(preview.Position, Audio.SampleRate * 12, Audio.SampleRate * 15);
+    }
+
+    [Fact]
+    public async Task 無音と短い音声は認識しない()
+    {
+        var preview = new LivePreview((_, _) => throw new InvalidOperationException());
+        Assert.Equal("", await preview.UpdateAsync(Voice(0.5), default));
+        Assert.Equal("", await preview.UpdateAsync(Silence(3), default));
+    }
+
+    [Fact]
+    public async Task 打ち切ったら文を確定しない()
+    {
+        using var source = new CancellationTokenSource();
+        var preview = new LivePreview((_, _) =>
+        {
+            source.Cancel();
+            return Task.FromResult("途中");
+        });
+        float[] all = [.. Voice(2), .. Silence(1)];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preview.UpdateAsync(all, source.Token));
+        Assert.Equal(0, preview.Position);
+    }
+
+    [Fact]
+    public void 文字ごとに折り返して末尾の行を返す()
+    {
+        Assert.Equal(["うえ", "おか", "きく"], TextWrap.LastLines("あいうえおかきく", 2, _ => 1, 3));
+        Assert.Empty(TextWrap.LastLines("", 2, _ => 1, 3));
+    }
+}

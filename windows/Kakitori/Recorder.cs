@@ -9,6 +9,10 @@ internal sealed class Recorder
     private WaveIn? input;
     private MemoryStream buffer = new();
     private TaskCompletionSource<Exception?> stopped = new();
+    private volatile float level;
+
+    /// <summary>届いた直近の音声の音量。小窓の波に使う</summary>
+    public float Level => level;
 
     public void Start()
     {
@@ -18,6 +22,7 @@ internal sealed class Recorder
         device.DataAvailable += (_, e) =>
         {
             lock (data) data.Write(e.Buffer, 0, e.BytesRecorded);
+            level = (float)Audio.Level(Audio.ToSamples(e.Buffer.AsSpan(0, e.BytesRecorded)));
         };
         device.RecordingStopped += (_, e) => done.TrySetResult(e.Exception);
         try
@@ -29,7 +34,19 @@ internal sealed class Recorder
             device.Dispose();
             throw;
         }
+        level = 0;
         (input, buffer, stopped) = (device, data, done);
+    }
+
+    /// <summary>録音を止めずに、<paramref name="from"/> サンプル目から先を読む</summary>
+    public float[] Read(int from)
+    {
+        lock (buffer)
+        {
+            var start = from * 2;
+            if (start >= buffer.Length) return [];
+            return Audio.ToSamples(buffer.GetBuffer().AsSpan(start, (int)buffer.Length - start));
+        }
     }
 
     /// <summary>録音を止めて、最後のかたまりまで受け取ってから返す</summary>

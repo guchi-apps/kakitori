@@ -23,11 +23,18 @@ public static class Audio
         if (samples.Length < MinimumSamples) return false;
         const int window = SampleRate / 10;
         for (var start = 0; start + window <= samples.Length; start += window)
-        {
-            var sum = 0.0;
-            foreach (var sample in samples.Slice(start, window)) sum += sample * sample;
-            if (Math.Sqrt(sum / window) > SilenceLevel) return true;
-        }
+            if (!IsSilent(samples.Slice(start, window))) return true;
         return false;
+    }
+
+    public static bool IsSilent(ReadOnlySpan<float> samples) => Level(samples) <= SilenceLevel;
+
+    /// <summary>音量（二乗平均の平方根）</summary>
+    public static double Level(ReadOnlySpan<float> samples)
+    {
+        if (samples.IsEmpty) return 0;
+        var sum = 0.0;
+        foreach (var sample in samples) sum += sample * sample;
+        return Math.Sqrt(sum / samples.Length);
     }
 }
