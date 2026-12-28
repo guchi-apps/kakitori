@@ -1,6 +1,6 @@
 namespace Kakitori;
 
-/// <summary>Claude API のキーを保存・削除する画面。保存済みのキーは表示しない</summary>
+/// <summary>Claude API のキーと自動起動の設定。保存済みのキーは表示しない</summary>
 internal sealed class SettingsForm : Form
 {
     private readonly TextBox key = new() { UseSystemPasswordChar = true, Width = 420 };
@@ -34,6 +34,15 @@ internal sealed class SettingsForm : Form
         var buttons = new FlowLayoutPanel { AutoSize = true };
         buttons.Controls.AddRange([save, delete]);
 
+        var startup = new CheckBox
+        {
+            Text = "Windows の起動時に kakitori を立ち上げる",
+            AutoSize = true,
+            Checked = Startup.IsEnabled,
+            Margin = new Padding(3, 16, 3, 3),
+        };
+        startup.CheckedChanged += (_, _) => Startup.IsEnabled = startup.Checked;
+
         var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Padding = new Padding(16) };
         panel.Controls.AddRange([
             new Label { Text = "Claude API のキー", AutoSize = true },
@@ -46,6 +55,7 @@ internal sealed class SettingsForm : Form
                        + "API の利用料がかかります。",
                 AutoSize = true,
             },
+            startup,
         ]);
         Controls.Add(panel);
         AcceptButton = save;

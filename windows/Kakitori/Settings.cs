@@ -12,8 +12,13 @@ internal static class Settings
     private static readonly string Roaming =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "kakitori");
 
-    public static readonly string ModelDirectory =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "kakitori", "models");
+    // GPU の可否と時間は PC ごとに違うので、ほかの PC へ同期されない場所に置く
+    private static readonly string Local =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "kakitori");
+
+    public static readonly string ModelDirectory = Path.Combine(Local, "models");
+    public static readonly GpuGuard Gpu = new(Local);
+    public static readonly TimingLog Timings = new(Path.Combine(Local, "timings.txt"));
 
     private static string KeyPath => Path.Combine(Roaming, "claude-api-key.bin");
     private static string ModePath => Path.Combine(Roaming, "mode.txt");

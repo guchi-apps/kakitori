@@ -29,7 +29,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 |---|---|---|
 | 軽い点検（CI と同じ） | `python3 ios/scripts/check-project.py` | どこでも |
 | ビルドが通るか | `ios/scripts/remote-build-check.sh` | サブPC（Tailscale 越しに Mac mini でビルド）か Mac |
-| Windows 版のテストとビルド | `dotnet test windows/Kakitori.Tests`・`dotnet publish windows/Kakitori -c Release -r win-x64 --self-contained` | CI の `windows` ジョブ（.NET 10 SDK があれば Linux でもコンパイルとテストはできる） |
+| Windows 版のテストとビルド | `dotnet test windows/Kakitori.Tests`・`dotnet publish windows/Kakitori -c Release -r win-x64 --self-contained`・`windows/installer/build.ps1` と `test.ps1` | CI の `windows`・`windows-installer` ジョブ（インストーラーは Windows だけ。.NET 10 SDK があれば Linux でもコンパイルとテストはできる） |
 
 - `check-project.py` は `project.yml` の sources の実在・出典表記・API キーの混入だけを見る。**ビルドの代わりにはならない**
 - `remote-build-check.sh` の Mac 上の作業ディレクトリは既定が全 worktree 共通なので、並行するセッションがあると別の作業ツリーがビルドされうる。`MAC_WORK_DIR=/tmp/kakitori-ios-build-check-<Issue番号>` を付けて実行する
@@ -70,14 +70,18 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## Windows 版（`windows/`。#279）
 
-タスクトレイに常駐し、Ctrl+Alt+Space で録音を開始・停止して、整えた文を使っているアプリへ貼り付ける。iOS 版とコードは共有しない（共有するのは `eval/prompts/` の整形プロンプトだけ。埋め込みリソースとして取り込む）。かな入力は作らない。**録音・認識・貼り付けは実機で未確認。**
+タスクトレイに常駐し、Ctrl+Alt+Space で録音を開始・停止して、整えた文を使っているアプリへ貼り付ける。iOS 版とコードは共有しない（共有するのは `eval/prompts/` の整形プロンプトだけ。埋め込みリソースとして取り込む）。かな入力は作らない。録音・認識・貼り付けは実機で動いた（#303）。**GPU での認識は実機で未確認。**
 
 - `Kakitori.Core/` — 画面に依存しない部分（整形の通信、無音の判定、認識モデルの取得）。整形のリクエストの形・打ち切り時間・失敗時の扱いは iOS 版の `TextPolisher.swift` に合わせる
-- `Kakitori/` — 常駐アプリ（.NET 10 の WinForms。録音は NAudio、認識は Whisper.net の CPU 版）
+- `Kakitori/` — 常駐アプリ（.NET 10 の WinForms。録音は NAudio、認識は Whisper.net）
+  - `Recognizer.cs` — 起動時にモデルを読み込み、Vulkan 版（GPU）で動かす。使えなければ CPU（#303）。GPU が無くても Whisper は黙って CPU で動くので、Whisper のログ（`using Vulkan…`）で見分ける。Whisper.net の版を上げるときは、この文言が変わっていないか確かめる。ドライバーの中で落ちると例外で受け取れないので、使っている間だけ印を置き（`Kakitori.Core/GpuGuard.cs`）、残っていたら次の起動から CPU にする。GPU のメモリ不足・古いドライバーでの動きと、常駐中のメモリの量は実機で未確認
+  - 工程ごとの時間は `%LOCALAPPDATA%\kakitori\timings.txt`（`TimingLog.cs`）。文は書かない
 - `Kakitori.Tests/` — Core のテスト
 - 文字起こしは PC 内の Whisper（large-v3-turbo の量子化版。版と SHA-256 を固定して初回に取得）。音声は外へ送らない
 - API キーは DPAPI で暗号化して `%APPDATA%\kakitori` に置く。認識結果と整形結果はファイルにもログにも残さない
-- CI のジョブは `ci.yml` に置く（自動マージ前の CI 待ちと自動修復は「CI」だけを見る）。実行ファイルは CI の成果物 `kakitori-windows`（30日で消える）。版ごとの配布は未対応で、`version.json` とは対応していない
+- CI のジョブは `ci.yml` に置く（自動マージ前の CI 待ちと自動修復は「CI」だけを見る）
+- `installer/` — インストーラー（Inno Setup。GitHub のランナーに入っているものを使う。#302）。`build.ps1` が発行と作成、`test.ps1` が CI での導入・起動中の上書き・アンインストールの確認。管理者権限なしで `%LOCALAPPDATA%\Programs\kakitori` へ入れる。`AppId` は変えない（更新にならず、別のアプリとして入る）。起動中のアプリは、名前付きイベント `kakitori-quit` で終了を頼み、ミューテックス `kakitori-single-instance` が消えるのを待つ（名前は `Program.cs` と揃える）。自動起動は `HKCU` の `Run`（`Startup.cs` と同じ値）で、更新では変えない。署名はしない
+- 配布: 版は `version.json`（iOS と共通）。公開すると `ios-testflight.yml` が `v<版>` の Release に `kakitori-setup.exe` を付ける（Release は TestFlight の配布が成功したときにできるので、失敗すると Windows 版も付かない）。develop の版は CI の成果物 `kakitori-windows`（30日で消える）
 - まだ無いもの: 履歴、単語帳、ChatGPT のプランの枠、選んだ文への声の指示、話しながら直す
 
 ## 音声認識は端末内だけ

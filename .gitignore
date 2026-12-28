@@ -19,3 +19,5 @@ __pycache__/
 # windows/ の .NET
 windows/**/bin/
 windows/**/obj/
+/publish/
+/installer-output/
