@@ -15,21 +15,47 @@ final class AppRecorder {
 
     private static let autoKey = "appRecordingAuto"
 
+    private static let keepsRecordingSessionKey = "appRecordingKeepsRecordingSession"
+    private static let switchFailedKey = "appRecordingSwitchFailed"
+
     /// Bluetooth は音楽用の接続（A2DP）だけを許可する。通話用（HFP）を許すと、待機しているだけで
     /// 車やイヤホンが通話モードになる（#221）。Bluetooth のマイクは使わない
-    private static let standbyOptions: AVAudioSession.CategoryOptions =
+    private static let recordingOptions: AVAudioSession.CategoryOptions =
         [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP]
 
     private(set) var isStandingBy = false
     private(set) var isRecording = false
     private(set) var message: String?
 
+    /// 待機中も録音用のセッションのままにする（#263 より前の動き）。
+    /// オフなら待機中は再生用にして、ほかのアプリの音が通話のような音にならないようにする
+    var keepsRecordingSession = UserDefaults.standard.bool(forKey: keepsRecordingSessionKey) {
+        didSet {
+            guard keepsRecordingSession != oldValue else { return }
+            UserDefaults.standard.set(keepsRecordingSession, forKey: Self.keepsRecordingSessionKey)
+            switchFailed = false
+            // 録音中なら、終わって待機に戻るときに反映される
+            guard isStandingBy, !isRecording else { return }
+            do {
+                try configureStandbySession()
+            } catch {
+                stopStandby()
+                message = "設定を変えられず、待機を終えました"
+            }
+        }
+    }
+
+    /// 録音用に切り替えられず、待機を終えたことがある。次に録音できるか、設定を変えるまで残す
+    private(set) var switchFailed = UserDefaults.standard.bool(forKey: switchFailedKey) {
+        didSet { UserDefaults.standard.set(switchFailed, forKey: Self.switchFailedKey) }
+    }
+
     @ObservationIgnored private var keepAlive: AVAudioEngine?
     @ObservationIgnored private var microphone: AVAudioEngine?
     /// この録音で、音声の経路が変わってマイクを開き直した回数
     @ObservationIgnored private var reopenCount = 0
-    /// 録音のために、ほかのアプリの音量を下げているか
-    @ObservationIgnored private var isDucking = false
+    /// 録音用のセッション（ほかのアプリの音量を下げる）に切り替えていて、待機用へ戻す必要があるか
+    @ObservationIgnored private var needsRestore = false
     @ObservationIgnored private var transcriber: Transcriber?
     @ObservationIgnored private var state: AppRecording.State?
     @ObservationIgnored private var heartbeat: Timer?
@@ -98,7 +124,7 @@ final class AppRecorder {
         message = nil
         do {
             let session = AVAudioSession.sharedInstance()
-            try configureSession(ducking: false)
+            try configureStandbySession()
             try session.setActive(true)
             try startKeepAlive()
         } catch {
@@ -122,8 +148,8 @@ final class AppRecorder {
 
     func stopStandby() {
         guard isStandingBy else { return }
-        // このあとセッションを止めるので、音量を戻すための開き直しは要らない
-        isDucking = false
+        // このあとセッションを止めるので、待機用への開き直しは要らない
+        needsRestore = false
         if isRecording { finish(text: state?.text ?? "", notice: "本体アプリの待機を終えました") }
         isStandingBy = false
         heartbeat?.invalidate()
@@ -136,20 +162,46 @@ final class AppRecorder {
         SharedLog.add("app", "待機を終了")
     }
 
-    private func configureSession(ducking: Bool) throws {
-        let options = ducking ? Self.standbyOptions.union(.duckOthers) : Self.standbyOptions
+    /// 録音用のままだと、待機しているだけでほかのアプリの音が通話のような音になる（#263。推定）ので、
+    /// 待機中は再生用にする。背面のまま録音用へ切り替えてマイクを開けるかは、実機で未確認
+    private func configureStandbySession() throws {
+        if keepsRecordingSession {
+            try configureRecordingSession(ducking: false)
+        } else {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: .mixWithOthers)
+        }
+    }
+
+    private func configureRecordingSession(ducking: Bool) throws {
+        let options = ducking ? Self.recordingOptions.union(.duckOthers) : Self.recordingOptions
         try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: options)
     }
 
+    /// 録音用に切り替える。音量を下げられないだけなら、下げずに録音する
+    private func activateRecordingSession() throws {
+        needsRestore = true
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try configureRecordingSession(ducking: true)
+            // 音量が下がるのはセッションを有効にしたときなので、有効なままでも呼び直す
+            try session.setActive(true)
+        } catch {
+            let ns = error as NSError
+            SharedLog.add("app", "ほかの音量を下げて録音用に切り替えられない: \(ns.domain) \(ns.code)")
+            try configureRecordingSession(ducking: false)
+            try session.setActive(true)
+        }
+    }
+
     /// 下げた音量は、セッションを一度止めないと戻らないことがあるので、止めてから待機の設定で開き直す
-    private func restoreOthersVolume() {
-        guard isDucking else { return }
-        isDucking = false
+    private func restoreStandbySession() {
+        guard needsRestore else { return }
+        needsRestore = false
         keepAlive?.stop()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setActive(false, options: .notifyOthersOnDeactivation)
-            try configureSession(ducking: false)
+            try configureStandbySession()
             try session.setActive(true)
             try startKeepAlive()
         } catch {
@@ -180,13 +232,16 @@ final class AppRecorder {
         guard isStandingBy else { return }
         SharedLog.add("app", "音声の割り込み: \(began ? "開始" : "終了")")
         if began {
-            // 割り込み中はセッションを開き直せない。音量の設定は、割り込みが終わってから戻す
-            isDucking = false
+            // 割り込み中はセッションを開き直せない。待機用の設定は、割り込みが終わってから戻す
+            needsRestore = false
             if isRecording { finishRecording() }
         } else {
             do {
-                try configureSession(ducking: false)
-                try AVAudioSession.sharedInstance().setActive(true)
+                // 割り込みの間に始まった録音があれば、マイクを使えるままにする
+                if isRecording { try activateRecordingSession() } else {
+                    try configureStandbySession()
+                    try AVAudioSession.sharedInstance().setActive(true)
+                }
                 keepAlive?.stop()
                 try startKeepAlive()
             } catch {
@@ -272,22 +327,14 @@ final class AppRecorder {
 
         reopenCount = 0
         do {
-            try configureSession(ducking: true)
-            isDucking = true
-            // 音量が下がるのはセッションを有効にしたときなので、有効なままでも呼び直す
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            // 音量を下げられなくても録音はする
-            let ns = error as NSError
-            SharedLog.add("app", "ほかの音量を下げられない: \(ns.domain) \(ns.code)")
-        }
-        do {
+            try activateRecordingSession()
             try openMicrophone(for: transcriber)
         } catch {
             let ns = error as NSError
-            SharedLog.add("app", "マイクを開けない: \(ns.domain) \(ns.code)")
-            return finish(text: "", notice: "本体アプリでマイクを開けませんでした")
+            SharedLog.add("app", "マイクを開けない: \(ns.domain) \(ns.code) 待機中も録音用=\(keepsRecordingSession)")
+            return microphoneFailed()
         }
+        switchFailed = false
         isRecording = true
         (heardSamples, peakLevel) = (0, 0)
         meter = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -298,6 +345,19 @@ final class AppRecorder {
         }
         SharedLog.add("app", "✅ 録音開始 pip=\(PiPController.shared.isActive)")
         publish()
+    }
+
+    /// 待機中を再生用にしているときは、続けて失敗しないように待機を終える。
+    /// 次の録音は、キーボードが自分で録音する方式になる
+    private func microphoneFailed() {
+        guard !keepsRecordingSession else {
+            return finish(text: "", notice: "本体アプリでマイクを開けませんでした")
+        }
+        // 待機を終えるので、待機用へ開き直さない
+        needsRestore = false
+        finish(text: "", notice: "マイクを開けず、待機を終えました。もう一度押すとキーボードで録音します")
+        switchFailed = true
+        stopStandby()
     }
 
     /// キーボードの停止ボタン
@@ -330,7 +390,7 @@ final class AppRecorder {
         microphone?.stop()
         microphone = nil
         isRecording = false
-        restoreOthersVolume()
+        restoreStandbySession()
     }
 
     private func finish(text: String, notice: String?) {
