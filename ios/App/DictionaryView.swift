@@ -24,9 +24,9 @@ struct DictionaryView: View {
                 Button("登録を追加") { editingEntry = KeyboardEntry(reading: "", text: "") }
                     .disabled(state.keyboardEntries.count >= WordDictionary.keyboardEntryLimit)
             } header: {
-                Text("キーボードの登録（\(state.keyboardEntries.count)/\(WordDictionary.keyboardEntryLimit)）")
+                Text("キーボードの登録（\(state.keyboardEntries.count)/\(WordDictionary.keyboardEntryLimit)）").font(Theme.font(.footnote))
             } footer: {
-                Text("中黒やメールアドレスなど、よく打つ文字を登録します。かなキーボードで読みを打つと、候補の先頭に出ます。この一覧は iPhone の中だけで使い、外部へは送りません。音声入力の置き換えにも使いません。")
+                Text("中黒やメールアドレスなど、よく打つ文字を登録します。かなキーボードで読みを打つと、候補の先頭に出ます。この一覧は iPhone の中だけで使い、外部へは送りません。音声入力の置き換えにも使いません。").font(Theme.font(.footnote))
             }
             .listRowBackground(Theme.card)
 
@@ -130,7 +130,7 @@ struct DictionaryView: View {
             Text(word).foregroundStyle(Theme.ink)
             if let reading {
                 Text("読み: \(reading)")
-                    .font(.footnote)
+                    .font(Theme.font(.footnote))
                     .foregroundStyle(Theme.subtext)
             }
             if !aliases.isEmpty {
@@ -233,12 +233,14 @@ private struct ReadingSection: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !WordDictionary.isTypableReading(WordDictionary.normalizedReading(reading)) {
-                Text("読みは、かなキーボードで打てる文字（ひらがな・ー・句読点など）で書いてください").foregroundStyle(Theme.danger)
+                Text("読みは、かなキーボードで打てる文字（ひらがな・ー・句読点など）で書いてください")
+                    .font(Theme.font(.footnote))
+                    .foregroundStyle(Theme.danger)
             }
         } header: {
-            Text("読み")
+            Text("読み").font(Theme.font(.footnote))
         } footer: {
-            Text(note)
+            Text(note).font(Theme.font(.footnote))
         }
         .listRowBackground(Theme.card)
     }
@@ -261,13 +263,15 @@ private struct KeyboardEntryEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("入力する文字") {
+                Section {
                     TextField("例: • やメールアドレス", text: $text)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if isDuplicate {
                         Text("この読みと文字は登録済みです").foregroundStyle(Theme.danger)
                     }
+                } header: {
+                    Text("入力する文字").font(Theme.font(.footnote))
                 }
                 .listRowBackground(Theme.card)
                 ReadingSection(reading: $reading, note: "かなキーボードでこの読みを打つと、候補に出ます。")

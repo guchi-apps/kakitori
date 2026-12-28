@@ -155,27 +155,31 @@ final class KanaComposer {
         self.converter = converter
         var seen = Set<String>()
         let own = (registered[reading] ?? []).map { KanaCandidate(text: $0, converted: nil) }
-        let converted = converter.requestCandidates(composing, options: Self.options).mainResults
-            .map { KanaCandidate(text: $0.text, converted: $0) }
-        candidates = (own + converted).filter { seen.insert($0.text).inserted }
+        let results = converter.requestCandidates(composing, options: Self.options).mainResults
+        candidates = (own + results.map { KanaCandidate(text: $0.text, converted: $0) })
+            .filter { seen.insert($0.text).inserted }
         // 1 文字のうちは漢字にしない。予測（読みより長い）や一部だけの候補は出さない
         let length = reading.count
         if isLive, length > 1 {
-            liveCandidate = candidates.compactMap(\.converted).first { $0.rubyCount == length }
+            liveCandidate = results.first { $0.rubyCount == length }
         }
         if let liveCandidate { offerReading(after: liveCandidate) }
     }
 
     /// ライブ変換では下線が読みのままにならないので、かなで確定できるように読みを 2 番目の候補にする
-    /// （「次候補」1 回か、候補のタップで選ぶ）
+    /// （「次候補」1 回か、候補のタップで選ぶ）。単語帳に登録した文字があれば、その後ろに並べる
     private func offerReading(after live: Candidate) {
         guard live.text != reading else { return }
         let kana = candidates.first { $0.text == reading }
             ?? KanaCandidate(text: reading, converted: Candidate(
                 text: reading, value: live.value, composingCount: .surfaceCount(reading.count),
                 lastMid: live.lastMid, data: []))
-        candidates.removeAll { $0.text == reading || $0.text == live.text }
-        candidates.insert(contentsOf: [KanaCandidate(text: live.text, converted: live), kana], at: 0)
+        let own = candidates.prefix { $0.converted == nil }
+        let ownCount = own.count
+        let ownTexts = Set(own.map(\.text))
+        candidates.removeAll { $0.converted != nil && ($0.text == reading || $0.text == live.text) }
+        let added = [KanaCandidate(text: live.text, converted: live), kana].filter { !ownTexts.contains($0.text) }
+        candidates.insert(contentsOf: added, at: ownCount)
     }
 
     private static let options: ConvertRequestOptions = {
