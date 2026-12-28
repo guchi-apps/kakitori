@@ -65,6 +65,14 @@ def ask_jev(case, candidates):
             "input_tokens": data["usage"]["input_tokens"]}
 
 
+def recorded(path, rows, cases):
+    """記録にある例文だけを返す。例文を足す前の記録も、そのまま採点できるようにする"""
+    present = [c for c in cases if c["id"] in rows]
+    if len(present) < len(cases):
+        print(f"{path.name}: 記録に無い {len(cases) - len(present)} 件は採点しない", file=sys.stderr)
+    return present
+
+
 def report(paths, cases):
     """正解は expected か accept と、句読点と空白を除いて一致したもの。『候補にあり』は、選ばせる手段の上限になる"""
     categories = list(dict.fromkeys(c["category"] for c in cases))
@@ -75,10 +83,11 @@ def report(paths, cases):
         rows = {}
         for row in run.load_cases(path):
             rows.setdefault(row["id"], []).append(row)
+        present = recorded(path, rows, cases)
         cells, found = [], []
         for category in categories:
             marks = []
-            for case in (c for c in cases if c["category"] == category):
+            for case in (c for c in present if c["category"] == category):
                 answers = {run.loose(a) for a in (case["expected"], *case["accept"])}
                 for row in rows[case["id"]]:
                     marks.append(run.loose(row["output"]) in answers)
@@ -103,6 +112,7 @@ def report(paths, cases):
 def threshold(path, cases):
     """読みを変えた候補の点数が、読みどおりの候補より一定以上高いときだけ直すとどうなるか"""
     rows = {r["id"]: r for r in run.load_cases(path)}
+    cases = recorded(path, rows, cases)
     typos = [c for c in cases if c["input"] != c["reading"]]
     print("| 点数の差 | 直せた | 別の文に変えた | 正しく打った文を変えた |")
     print("|---|---|---|---|")
@@ -127,6 +137,7 @@ def threshold(path, cases):
 def corrections(path, cases):
     """アプリと同じ直し方（`kana-bench fix`）が、直した文をいつ出したか"""
     rows = {r["id"]: r for r in run.load_cases(path)}
+    cases = recorded(path, rows, cases)
     typos = [c for c in cases if c["input"] != c["reading"]]
     fixed = wrong = broken = 0
     for case in cases:

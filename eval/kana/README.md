@@ -105,7 +105,7 @@ cd eval/kana && swift build -c release      # KANA_TRAIT=ZenzaiCPU を付ける�
 .build/release/kana-bench ../cases-kana.jsonl apple ../prompts/kana.txt > apple.jsonl
 ```
 
-外部の AI と採点は Python 3 だけで動く。呼ぶのは架空の例文だけにする。
+外部の AI と採点は Python 3 だけで動く。採点は記録にある例文だけを数えるので、例文を足す前の記録もそのまま採点できる（分母が足す前の件数になる）。呼ぶのは架空の例文だけにする。
 
 ```bash
 python3 eval/kana.py claude --out <場所>                                  # Claude Code のログイン
