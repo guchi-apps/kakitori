@@ -97,7 +97,7 @@ public class StorageTests : IDisposable
     }
 
     [Fact]
-    public void 単語帳は保存した内容を読め_読めないファイルは空にする()
+    public void 単語帳は保存した内容を読め_読めないファイルは空にしない()
     {
         var path = Path.Combine(directory, "words.bin");
         new WordDictionary(path, Fake).Save([new("カキトリ", ["書き鳥"]), new("サンプル", [])]);
@@ -107,7 +107,7 @@ public class StorageTests : IDisposable
         Assert.Equal(["書き鳥"], words[0].Aliases);
 
         File.WriteAllText(path, "broken");
-        Assert.Empty(new WordDictionary(path, Fake).Load());
+        Assert.Throws<IOException>(() => new WordDictionary(path, Fake).Load());
     }
 
     [Theory]

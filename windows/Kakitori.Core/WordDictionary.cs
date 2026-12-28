@@ -9,7 +9,7 @@ public sealed record DictionaryWord(string Word, IReadOnlyList<string> Aliases);
 
 /// <summary>
 /// 自分で登録した単語。置き換えの決まりと整形の指示の文面は、iOS 版の WordDictionary.swift・TextPolisher.swift と同じ。
-/// 登録した単語は、整形のたびに Claude API へ送る。
+/// 登録した単語は、整形と声の指示のたびに、選んだ提供元の API へ送る。
 /// </summary>
 public sealed class WordDictionary(string path, Protector protector)
 {
@@ -17,7 +17,16 @@ public sealed class WordDictionary(string path, Protector protector)
     /// <summary>短い表記は無関係な語の一部まで置き換えるので、この長さ未満の聞き取られ方は使わない</summary>
     public const int MinimumAliasLength = 2;
 
-    public List<DictionaryWord> Load() => ProtectedFile.Read<List<DictionaryWord>>(path, protector) ?? [];
+    /// <summary>
+    /// ファイルが無ければ空。あるのに読めないときは IOException にする。
+    /// 空として扱うと、次の保存で登録済みの単語が消える。
+    /// </summary>
+    public List<DictionaryWord> Load()
+    {
+        if (!File.Exists(path)) return [];
+        return ProtectedFile.Read<List<DictionaryWord>>(path, protector)
+               ?? throw new IOException($"ファイルが壊れているか、このユーザーでは復号できません。開き直しても同じなら、{path} の名前を変えると作り直せます");
+    }
 
     public void Save(IReadOnlyList<DictionaryWord> words) => ProtectedFile.Write(path, words, protector);
 
@@ -64,13 +73,13 @@ public sealed class WordDictionary(string path, Protector protector)
     }
 
     /// <summary>整形の指示の末尾に足す一覧。単語が無ければ何も足さず、評価した指示のまま送る</summary>
-    public static string PromptSection(IReadOnlyList<DictionaryWord> words)
+    public static string PromptSection(IReadOnlyList<DictionaryWord> words, string tag = "transcript")
     {
         if (words.Count == 0) return "";
         var list = words.Select(entry => entry.Aliases.Count == 0
             ? $"- {entry.Word}"
             : $"- {entry.Word}（誤認識の例: {string.Join("、", entry.Aliases)}）");
-        return "\n\nユーザーの単語帳を以下に示します。transcript に、この中の語を音声認識が聞き間違えたと分かる箇所があれば、"
+        return $"\n\nユーザーの単語帳を以下に示します。{tag} に、この中の語を音声認識が聞き間違えたと分かる箇所があれば、"
                + "単語帳の表記にしてください。該当しない語を無理に当てはめたり、単語帳の語を足したりしないでください。\n"
                + string.Join("\n", list);
     }

@@ -24,7 +24,7 @@ public class CoreTests
         JsonSerializer.Serialize(new { content = new[] { new { type = "text", text } }, stop_reason = stopReason });
 
     private static Task<PolishResult> Polish(Stub stub, string? key = "test-key", DictionaryWord[]? words = null) =>
-        new ClaudePolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, words ?? [], key);
+        new TextPolisher(new HttpClient(stub)).PolishAsync("えーと明日行きます", PolishMode.Talk, words ?? [], new AIAccess.Claude(key));
 
     [Fact]
     public async Task 本文をタグで包んで送り_整えた文を返す()
@@ -79,7 +79,7 @@ public class CoreTests
     [InlineData(700, 8)]
     [InlineData(100_000, 15)]
     public void 打ち切り時間は文の長さで延びる(int characters, int seconds) =>
-        Assert.Equal(TimeSpan.FromSeconds(seconds), ClaudePolisher.TimeLimit(characters));
+        Assert.Equal(TimeSpan.FromSeconds(seconds), TextPolisher.TimeLimit(AIProvider.Claude, characters));
 
     [Fact]
     public void プロンプトは3つとも読める() =>
@@ -178,6 +178,7 @@ public class GpuGuardTests : IDisposable
     [InlineData("1:86")] // Ctrl+V は貼り付けに使う
     [InlineData("1:67")] // Ctrl+C
     [InlineData("3:17")] // 修飾キーだけ
+    [InlineData("7:32")] // Ctrl+Alt+Shift+Space は声の指示に使う
     public void 使えないショートカットキーは読まない(string text) => Assert.Null(HotkeyChoice.Parse(text));
 
     [Fact]

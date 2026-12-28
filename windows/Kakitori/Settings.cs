@@ -5,7 +5,7 @@ using Kakitori.Core;
 namespace Kakitori;
 
 /// <summary>
-/// 設定・履歴・単語帳の保存先。API キー・履歴・単語帳は DPAPI で Windows のユーザーに結び付けて暗号化し、平文ではどこにも書かない。
+/// 設定・履歴・単語帳の保存先。API キー・ChatGPT のトークン・履歴・単語帳は DPAPI で Windows のユーザーに結び付けて暗号化し、平文ではどこにも書かない。
 /// </summary>
 internal static class Settings
 {
@@ -27,6 +27,27 @@ internal static class Settings
     // 話した内容は、ほかの PC へ同期されない場所に置く
     public static readonly History History = new(Path.Combine(Local, "history"), Dpapi);
     public static readonly WordDictionary Words = new(Path.Combine(Roaming, "words.bin"), Dpapi);
+
+    /// <summary>トークンは更新のたびに入れ替わり、ほかの PC と共有できないので、同期されない場所に置く</summary>
+    public static readonly ChatGPTAccount ChatGPT =
+        new(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, Path.Combine(Local, "chatgpt.bin"), Dpapi);
+
+    private static string ProviderPath => Path.Combine(Local, "provider.txt");
+
+    /// <summary>整形と声の指示に使う AI。ログインは PC ごとなので、同期されない場所に置く</summary>
+    public static AIProvider Provider
+    {
+        get => File.Exists(ProviderPath) && Enum.TryParse<AIProvider>(File.ReadAllText(ProviderPath), out var provider)
+            ? provider : AIProvider.Claude;
+        set
+        {
+            Directory.CreateDirectory(Local);
+            File.WriteAllText(ProviderPath, value.ToString());
+        }
+    }
+
+    public static AIAccess Access =>
+        Provider == AIProvider.ChatGPT ? new AIAccess.ChatGPT(ChatGPT) : new AIAccess.Claude(ApiKey);
 
     private static string KeyPath => Path.Combine(Roaming, "claude-api-key.bin");
     private static string ModePath => Path.Combine(Roaming, "mode.txt");

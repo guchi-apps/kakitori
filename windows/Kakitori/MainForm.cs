@@ -17,11 +17,11 @@ internal sealed class MainForm : Form
     public event Action? ModelRetryClicked;
     public event Action? HotkeyRetryClicked;
     public event Action? HotkeyChangeClicked;
-    public event Action? ApiKeyClicked;
+    public event Action? AIClicked;
 
     private readonly StatusRow model = new("認識モデル");
     private readonly StatusRow hotkey = new("ショートカットキー");
-    private readonly StatusRow apiKey = new("API キー");
+    private readonly StatusRow ai = new("整える AI");
     private readonly Button modelRetry;
     private readonly Button hotkeyRetry;
     private readonly Label message = Wrapped(Color.FromArgb(0xB3, 0x24, 0x2F));
@@ -64,7 +64,7 @@ internal sealed class MainForm : Form
         modelRetry = model.AddButton("再試行", () => ModelRetryClicked?.Invoke());
         hotkeyRetry = hotkey.AddButton("再登録", () => HotkeyRetryClicked?.Invoke());
         hotkey.AddButton("変更", () => HotkeyChangeClicked?.Invoke());
-        apiKey.AddButton("設定", () => ApiKeyClicked?.Invoke());
+        ai.AddButton("設定", () => AIClicked?.Invoke());
         record.FlatAppearance.BorderSize = 0;
         record.Click += (_, _) => RecordClicked?.Invoke();
         copy.Click += (_, _) => CopyClicked?.Invoke();
@@ -77,7 +77,7 @@ internal sealed class MainForm : Form
 
         var panel = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(16) };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 420));
-        panel.Controls.AddRange([model, hotkey, apiKey, message, record, text, under, usage]);
+        panel.Controls.AddRange([model, hotkey, ai, message, record, text, under, usage]);
         Controls.Add(panel);
         message.Visible = false;
         ResumeLayout(false);
@@ -98,7 +98,7 @@ internal sealed class MainForm : Form
         hotkeyRetry.Visible = canRetry;
     }
 
-    public void ShowApiKey(Light light, string state) => apiKey.Set(light, state);
+    public void ShowAI(Light light, string state) => ai.Set(light, state);
 
     /// <summary>通知は消えると読み返せないので、直近のものを出し続ける。null で消す</summary>
     public void ShowMessage(string? value)

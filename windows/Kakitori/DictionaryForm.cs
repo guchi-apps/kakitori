@@ -56,7 +56,7 @@ internal sealed class DictionaryForm : Form
             {
                 Text = "いつも違う表記で入るときに、その表記を「聞き取られ方」に書くと、単語に置き換えます。\n"
                        + $"{WordDictionary.MinimumAliasLength}文字以上で、複数は「、」で区切ります。\n"
-                       + "Claude API のキーを保存しているときは、登録した単語も Anthropic へ送って整えます。",
+                       + "AI で整えるときと声で指示するときは、登録した単語も、設定で選んだ提供元（Anthropic か OpenAI）へ送ります。",
                 AutoSize = true,
             },
         ]);
@@ -111,9 +111,10 @@ internal sealed class DictionaryForm : Form
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // 空の一覧で上書きして、登録済みの単語を消さないようにする
+            // 空の一覧で上書きして、登録済みの単語を消さないようにする。削除のボタンも止める
+            ShowList([]);
             save.Enabled = false;
-            Warn($"単語帳を読めませんでした。画面を開き直してください: {e.Message}");
+            Warn($"単語帳を読めないので、登録を消さないように保存を止めています。画面を開き直してください: {e.Message}");
         }
     }
 

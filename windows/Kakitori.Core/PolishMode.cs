@@ -20,15 +20,20 @@ public static class PolishModes
         _ => "会話",
     };
 
-    public static string Prompt(this PolishMode mode)
+    public static string Prompt(this PolishMode mode) => Prompts.Read(mode switch
     {
-        var name = mode switch
-        {
-            PolishMode.Memo => "memo.txt",
-            PolishMode.Issue => "issue.txt",
-            _ => "rules.txt",
-        };
-        using var stream = typeof(PolishModes).Assembly.GetManifestResourceStream(name)
+        PolishMode.Memo => "memo.txt",
+        PolishMode.Issue => "issue.txt",
+        _ => "rules.txt",
+    });
+}
+
+/// <summary>取り込んだ eval/prompts/ のプロンプト</summary>
+internal static class Prompts
+{
+    public static string Read(string name)
+    {
+        using var stream = typeof(Prompts).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"プロンプトがありません: {name}");
         using var reader = new StreamReader(stream);
         // 改行コードは取得した環境で変わるので、評価した LF にそろえる
