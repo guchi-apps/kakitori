@@ -30,13 +30,14 @@ internal static class Paster
         // 待つ間にほかのアプリがコピーしていたら、上書きしない
         if (GetClipboardSequenceNumber() == sequence)
         {
-            if (previous is { Length: > 0 }) Clipboard.SetDataObject(previous, true, 10, 50);
+            // 元の文字が除外指定付きだったかもしれないので、戻すときも履歴と同期に残さない
+            if (previous is { Length: > 0 }) Copy(previous, temporary: true);
             else Clipboard.Clear();
         }
         return true;
     }
 
-    /// <param name="temporary">貼り付けのために一時的に置くときは、クリップボードの履歴と同期に残さない</param>
+    /// <param name="temporary">貼り付けのために一時的に置くときと元の文字を戻すときは、クリップボードの履歴と同期に残さない</param>
     public static void Copy(string text, bool temporary = false)
     {
         var data = new DataObject();
