@@ -322,13 +322,21 @@ internal sealed class TrayApp : ApplicationContext
         state = State.Working;
         tray.Icon = idleIcon;
         main.ShowRecordButton("処理中…", recording: false, enabled: false);
-        // 止めた時点で使っていた画面を、貼り付け先にする。kakitori の画面なら貼らず、ウィンドウに出すだけ
+        // 止めた時点で使っていた画面を、貼り付け先にする。kakitori の画面なら貼らず、メインウィンドウに出す
         var target = Paster.ForegroundWindow;
         var own = Paster.IsOwnWindow(target);
         previewing?.Cancel();
         status.ShowWorking("文字起こし中");
-        var samples = await recorder.StopAsync();
-        await preview;
+        float[] samples;
+        try
+        {
+            samples = await recorder.StopAsync();
+        }
+        finally
+        {
+            // 停止に失敗しても、途中の認識が終わるまでは次の録音を始めさせない
+            await preview;
+        }
         if (!Audio.HasSpeech(samples))
         {
             Notify("声が入っていません。マイクの設定を確かめてください");
@@ -387,6 +395,8 @@ internal sealed class TrayApp : ApplicationContext
             // 貼り付けに失敗しても取り出せるように、先に残す
             recorded = Settings.History.Add(result.Text, transcript, DateTimeOffset.Now);
             if (!own) pasted = await Paster.PasteAsync(result.Text, target);
+            // 単語帳や履歴の画面の後ろに隠れていると、文が出たことに気づけない
+            else if (target != main.Handle) ShowMain();
             // 読めないと確認の画面が出るので、貼り付けた後にする
             if (history is { IsDisposed: false }) history.Reload();
         }

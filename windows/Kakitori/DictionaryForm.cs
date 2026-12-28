@@ -111,9 +111,10 @@ internal sealed class DictionaryForm : Form
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // 空の一覧で上書きして、登録済みの単語を消さないようにする
+            // 空の一覧で上書きして、登録済みの単語を消さないようにする。削除のボタンも止める
+            ShowList([]);
             save.Enabled = false;
-            Warn($"単語帳を読めませんでした。画面を開き直してください: {e.Message}");
+            Warn($"単語帳を読めないので、登録を消さないように保存を止めています。画面を開き直してください: {e.Message}");
         }
     }
 
