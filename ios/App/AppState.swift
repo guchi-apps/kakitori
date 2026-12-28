@@ -38,6 +38,12 @@ final class AppState {
     var polishEnabled = PolishSetting.isEnabled {
         didSet { PolishSetting.isEnabled = polishEnabled }
     }
+    var aiProvider = AIProvider.current {
+        didSet {
+            AIProvider.current = aiProvider
+            refreshStatus()
+        }
+    }
     var livePolishEnabled = LivePolishSetting.isEnabled {
         didSet { LivePolishSetting.isEnabled = livePolishEnabled }
     }
@@ -71,10 +77,13 @@ final class AppState {
 
     /// 単語を送る案内をホームに出すか
     var needsWordSendNotice: Bool {
-        !wordSendNoticeSeen && (!autoWords.isEmpty || (polishEnabled && hasAPIKey && hasUnjudgedWords))
+        !wordSendNoticeSeen && (!autoWords.isEmpty || (polishEnabled && isAIReady && hasUnjudgedWords))
     }
 
     private(set) var hasAPIKey = false
+    private(set) var isChatGPTLoggedIn = false
+    /// 選んだ AI を使う準備ができている
+    private(set) var isAIReady = false
     private(set) var micGranted = false
     private(set) var speechGranted = false
     private(set) var keyboardSeen = false
@@ -108,6 +117,8 @@ final class AppState {
 
     func refreshStatus() {
         hasAPIKey = APIKeyStore.read() != nil
+        isChatGPTLoggedIn = ChatGPTAccount.isLoggedIn
+        isAIReady = aiProvider == .claude ? hasAPIKey : isChatGPTLoggedIn
         micGranted = Permissions.micGranted
         speechGranted = Permissions.speechGranted
         keyboardSeen = KeyboardUsage.lastSeen != nil
@@ -155,14 +166,16 @@ final class AppState {
     /// 履歴に何度も出る語のうち未判定のものを、固有名詞かどうか API で判定して単語帳を作り直す。
     /// 案内を確認する前と整形がオフの間は何も送らない。失敗したら次に単語帳を読み直すときにやり直す
     private func judgeWords() {
-        guard !isJudgingWords, wordSendNoticeSeen, polishEnabled, let apiKey = APIKeyStore.read() else { return }
+        guard !isJudgingWords, wordSendNoticeSeen, polishEnabled, let access = AIAccess.current else { return }
         let unjudged = WordDictionary.unjudgedWords(in: InputHistory.enteredTexts(in: entries))
         guard !unjudged.isEmpty else { return }
         isJudgingWords = true
         Task {
-            let proper = try? await TextPolisher.properNouns(in: unjudged, apiKey: apiKey)
+            let proper = try? await TextPolisher.properNouns(in: unjudged, access: access)
             isJudgingWords = false
             refreshAIUsage()
+            // 判定の途中で ChatGPT のログインが切れたことが分かる
+            refreshStatus()
             guard let proper else { return }
             // 待つ間に履歴を消していたら、その語の判定は残らない
             WordDictionary.recordVerdicts(unjudged, proper: proper, history: InputHistory.enteredTexts(in: entries))
@@ -234,7 +247,7 @@ final class AppState {
         if !(micGranted && speechGranted) { count += 1 }
         if speechModel.state != .installed { count += 1 }
         if !keyboardSeen { count += 1 }
-        if polishEnabled && !hasAPIKey { count += 1 }
+        if polishEnabled && !isAIReady { count += 1 }
         return count
     }
 

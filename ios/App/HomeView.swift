@@ -55,7 +55,7 @@ struct HomeView: View {
 
             HStack(spacing: 12) {
                 SettingTile(label: "話し方", value: state.talkMode == .tap ? "タップで開始・停止" : "長押しで話す")
-                SettingTile(label: "整形", value: !state.polishEnabled ? "オフ" : state.hasAPIKey ? "オン" : "キー未設定")
+                SettingTile(label: "整形", value: !state.polishEnabled ? "オフ" : state.isAIReady ? "オン" : state.aiProvider.missingLabel)
             }
             .onTapGesture { state.tab = .settings }
 
@@ -213,11 +213,13 @@ private struct SetupCard: View {
                 }
             }
             if state.polishEnabled {
-                CardRow(title: "APIキー（整形に使う）") {
-                    if state.hasAPIKey {
+                CardRow(title: state.aiProvider == .claude ? "APIキー（整形に使う）" : "ChatGPT のログイン（整形に使う）") {
+                    if state.isAIReady {
                         Text("済み")
                     } else {
-                        Button("入力する") { state.tab = .settings }.buttonStyle(AccentButtonStyle(prominent: false))
+                        Button(state.aiProvider == .claude ? "入力する" : "ログインする") {
+                            state.tab = state.aiProvider == .claude ? .settings : .ai
+                        }.buttonStyle(AccentButtonStyle(prominent: false))
                     }
                 }
             }
@@ -240,7 +242,7 @@ private struct HistoryNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "入力した文はこの iPhone に残ります", detail: nil)
-            Text("話した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。入力しないまま終わった文も「未入力」として残ります。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を Anthropic の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
+            Text("話した文を、履歴で見返せるように新しい\(InputHistory.limit)件まで残します。入力しないまま終わった文も「未入力」として残ります。手で打った文は残さず、単語帳の候補に使う語と回数だけを持ちます。履歴の文は外部へ送りませんが、整形がオンのときは、よく出るカタカナ語と英字の語を 「AI」で選んだ提供元（Anthropic か OpenAI）の API へ送って固有名詞かを判定し、固有名詞は単語帳に自動で登録して整形にも使います。判定の送信は「わかった」を押すまで始めません。残したくないときは設定で止められます。")
                 .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {
@@ -267,7 +269,7 @@ private struct WordSendNoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "よく出る固有名詞を単語帳に登録します", detail: nil)
-            Text("履歴によく出る固有名詞を単語帳に自動で登録します。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために Anthropic の API へ送ります（履歴の文そのものは送りません）。判定の送信は「わかった」を押すまで始めません。送りたくないときは設定で整形をオフにでき、登録した語は単語帳で削除できます。")
+            Text("履歴によく出る固有名詞を単語帳に自動で登録します。整形がオンのときは、よく出るカタカナ語と英字の語を判定のために、登録した単語を整形のために 「AI」で選んだ提供元（Anthropic か OpenAI）の API へ送ります（履歴の文そのものは送りません）。判定の送信は「わかった」を押すまで始めません。送りたくないときは設定で整形をオフにでき、登録した語は単語帳で削除できます。")
                 .font(Theme.font(.footnote))
                 .foregroundStyle(Theme.subtext)
             HStack(spacing: 8) {

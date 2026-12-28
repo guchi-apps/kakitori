@@ -26,8 +26,8 @@ enum TalkMode: String {
     }
 }
 
-/// 認識結果を Claude API で整えてから入力するか。本体アプリで切り替え、キーボードが読む。
-/// オンでも API キーが無ければ整えない
+/// 認識結果を AI で整えてから入力するか。本体アプリで切り替え、キーボードが読む。
+/// オンでも、選んだ AI（`AIProvider`）の準備ができていなければ整えない
 enum PolishSetting {
     private static let key = "polishEnabled"
 

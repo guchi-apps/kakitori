@@ -50,13 +50,18 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .card(padding: 2)
-            SectionNote("話して入力した文によく出る固有名詞を自動で登録し、音声入力の表記を直すのに使います。新しい単語が自動で増えるのは、整形がオンで API キーがあるときだけです。間違っているものは削除してください。整形がオフのときに直るのは、「聞き取られ方」を書いた単語だけです")
+            SectionNote("話して入力した文によく出る固有名詞を自動で登録し、音声入力の表記を直すのに使います。新しい単語が自動で増えるのは、整形がオンで AI の準備（API キーか ChatGPT のログイン）ができているときだけです。間違っているものは削除してください。整形がオフのときに直るのは、「聞き取られ方」を書いた単語だけです")
 
-            SectionTitle("整形（Claude API）")
+            SectionTitle("整形")
             VStack(spacing: 0) {
                 CardRow(title: "話した文を整えて入力", divider: false) {
                     Toggle("", isOn: $state.polishEnabled).labelsHidden().tint(Theme.accent)
                 }
+                Button { state.tab = .ai } label: {
+                    CardRow(title: "使う AI") { Text(state.aiProvider == .claude ? "Claude API ›" : "ChatGPT ›") }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
                 CardRow(title: "話しながら直す") {
                     Toggle("", isOn: $state.livePolishEnabled).labelsHidden().tint(Theme.accent)
                 }
@@ -65,13 +70,13 @@ struct SettingsView: View {
                 NavigationLink {
                     APIKeyView()
                 } label: {
-                    CardRow(title: "APIキー") { Text(state.hasAPIKey ? "保存済み ›" : "未設定 ›") }
+                    CardRow(title: "Claude の APIキー") { Text(state.hasAPIKey ? "保存済み ›" : "未設定 ›") }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
             .card(padding: 2)
-            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を Anthropic の API へ送り、フィラーの削除・句読点・言い直しの反映をします。API の利用料がかかります。本体アプリは、履歴によく出るカタカナ語と英字の語も送り、固有名詞かを判定して単語帳へ自動で登録します（ホームの案内を確認した後）。文の長さに応じた時間（3〜15秒）内に返らないときは、そのまま入力します。\n「話しながら直す」をオンにすると、録音中も話の切れ目ごとに文字を送り、キーボードの帯に直した文を出します。送る回数が増えるので、利用料も増えます。\nキーボードで文を選んで「声で指示」を使うと、選んだ文（手で打った文も含みます）・話した指示や質問・単語帳の単語を Anthropic の API へ送ります。質問には答えを帯に出し、直した文は「置き換える」を押すと入力欄に入ります。使わない限り、選んだ文は送りません。\n単語帳の「キーボードの登録」に入れた内容は、単語帳の単語としては送りません。")
+            SectionNote("オンにすると、認識した文字と単語帳の単語（自動で登録した単語を含みます。音声は送りません）を 「AI」で選んだ提供元（Anthropic か OpenAI）の API へ送り、フィラーの削除・句読点・言い直しの反映をします。Claude では API の利用料がかかり、ChatGPT ではプランの利用枠を使います。本体アプリは、履歴によく出るカタカナ語と英字の語も送り、固有名詞かを判定して単語帳へ自動で登録します（ホームの案内を確認した後）。文の長さに応じた時間（Claude は3〜15秒、ChatGPT は6〜40秒）内に返らないときは、そのまま入力します。\n「話しながら直す」をオンにすると、録音中も話の切れ目ごとに文字を送り、キーボードの帯に直した文を出します。送る回数が増えるので、利用料や使う枠も増えます。\nキーボードで文を選んで「声で指示」を使うと、選んだ文（手で打った文も含みます）・話した指示や質問・単語帳の単語を同じ提供元の API へ送ります。質問には答えを帯に出し、直した文は「置き換える」を押すと入力欄に入ります。使わない限り、選んだ文は送りません。\n単語帳の「キーボードの登録」に入れた内容は、単語帳の単語としては送りません。")
 
             SectionTitle("履歴")
             VStack(spacing: 0) {
@@ -137,7 +142,7 @@ struct SettingsView: View {
 }
 
 /// 選択肢を横に並べて 1 つを選ぶ
-private struct CapsulePicker<Value: Hashable>: View {
+struct CapsulePicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
 
@@ -355,7 +360,7 @@ private struct LogView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let header = [
             "kakitori \(version) (\(build)) / iOS \(UIDevice.current.systemVersion)",
-            "話し方: \(TalkMode.current == .hold ? "長押し" : "タップ") / 整形: \(PolishSetting.isEnabled ? "オン" : "オフ")",
+            "話し方: \(TalkMode.current == .hold ? "長押し" : "タップ") / 整形: \(PolishSetting.isEnabled ? "オン" : "オフ")（\(AIProvider.current.model.id)）",
             "ログ \(lines.count)行（古い順）",
         ]
         return (header + [""] + lines).joined(separator: "\n")
