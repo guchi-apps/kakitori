@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// 本体アプリとキーボード拡張で共有する App Group。
 enum AppGroup {
@@ -56,6 +57,48 @@ enum LiveConversionSetting {
         get { AppGroup.defaults?.object(forKey: key) as? Bool ?? true }
         set { AppGroup.defaults?.set(newValue, forKey: key) }
     }
+}
+
+/// かなの手入力で前の文に合う漢字を選ぶ、端末内のニューラル変換（zenz）の重み（#248・試験中）。
+/// 拡張のメモリに収まるかを測る間だけ選べるようにしている。本体アプリで切り替え、キーボードが読む
+enum NeuralKanaModel: String {
+    case off, xsmall, small
+
+    private static let key = "neuralKanaModel"
+    /// 読み込みの途中で止められた重み。キーボードが書き、本体アプリで選び直すと消える
+    private static let crashedKey = "neuralKanaCrashed"
+
+    static var current: NeuralKanaModel {
+        get { AppGroup.defaults?.string(forKey: key).flatMap(NeuralKanaModel.init) ?? .off }
+        set {
+            AppGroup.defaults?.set(newValue.rawValue, forKey: key)
+            crashed = nil
+        }
+    }
+
+    static var crashed: NeuralKanaModel? {
+        get { AppGroup.defaults?.string(forKey: crashedKey).flatMap(NeuralKanaModel.init) }
+        set { AppGroup.defaults?.set(newValue?.rawValue, forKey: crashedKey) }
+    }
+}
+
+/// このプロセスのメモリ。ニューラル変換が拡張の上限に収まるかを、共有ログで確かめる
+enum MemoryUsage {
+    /// iOS がこのプロセスに、あとどれだけ許すか（MB）
+    static var available: Int { os_proc_available_memory() / 1_048_576 }
+
+    static var footprint: Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
+    }
+
+    static var summary: String { "使用 \(footprint) MB・空き \(available) MB" }
 }
 
 /// キーボードが使われたか。キーボードを追加済みかを直接調べる公式の方法が無いので、

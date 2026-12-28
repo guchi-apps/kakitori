@@ -324,7 +324,7 @@ def main():
             tokens = len(systems[prompt]) + len(user_message(case)) + 50
             price_in, price_out = MODELS[model]["price"]
             expected += (tokens * price_in + 300 * price_out) / 1e6
-            limit += (tokens * 1.5 * price_in + MAX_TOKENS * price_out) / 1e6
+            limit += (tokens * 1.5 * price_in + max_tokens(case) * price_out) / 1e6
         print(f"{len(cases)} 件 × {len(args.models)} モデル × {len(args.prompts)} プロンプト × {args.repeat} 回 = {len(plan)} リクエスト")
         print(f"費用の見込み ${expected:.2f}（上限 ${limit:.2f}）")
         return

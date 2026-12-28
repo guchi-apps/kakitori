@@ -18,10 +18,9 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 packages:
-  # かな漢字変換（MIT License。同梱の辞書は Apache-2.0）。版を固定して、上げるときは実機で確かめる
-  AzooKeyKanaKanjiConverter:
-    url: https://github.com/azooKey/AzooKeyKanaKanjiConverter
-    exactVersion: 0.11.2
+  # かな漢字変換。ニューラル変換の trait を指定するためにローカルパッケージで包む（版はその Package.swift で固定）
+  ZenzKanaKanji:
+    path: Packages/ZenzKanaKanji
 targets:
   Kakitori:
     type: application
@@ -61,19 +60,27 @@ targets:
     dependencies:
       - target: Keyboard
         embed: true
+      # ニューラル変換の llama.framework は動的ライブラリで、拡張の依存だけでは埋め込まれず起動時に落ちる。
+      # 拡張の中には Frameworks を置けないので、本体の Frameworks へ入れる（本体はリンクしない）
+      - framework: llama.framework
+        implicit: true
+        link: false
+        embed: true
+        codeSign: true
   Keyboard:
     type: app-extension
     platform: iOS
     sources: [Keyboard, Shared]
     dependencies:
-      - package: AzooKeyKanaKanjiConverter
-        product: KanaKanjiConverterModuleWithDefaultDictionary
+      - package: ZenzKanaKanji
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).keyboard
         TARGETED_DEVICE_FAMILY: "1"
         # 下のスクリプトがビルド成果物を書き換えるため
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # ニューラル変換を使う trait のライブラリは C++ interop でビルドされ、使う側にも同じ指定が要る
+        SWIFT_OBJC_INTEROP_MODE: objcxx
     # 絵文字辞書は配布元にライセンス表示が無いので同梱しない。パッケージはリソースとして必ず写すので、署名の前に取り除く
     postBuildScripts:
       - name: 絵文字辞書を取り除く
@@ -85,6 +92,10 @@ targets:
             exit 1
           fi
           rm -rf "$bundle/EmojiDictionary"
+      - name: ニューラル変換の重みを入れる
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/fetch-zenz.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
     info:
       path: Keyboard/Info.plist
       properties:
