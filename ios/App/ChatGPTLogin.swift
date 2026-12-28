@@ -6,7 +6,7 @@ import UIKit
 /// 「Sign in with ChatGPT」のログイン画面（#245）。
 /// 戻り先は `http://127.0.0.1` と決まっているので、ログインの間だけアプリの中で待ち受け、
 /// 受けた結果を `kakitori://` へ転送して `ASWebAuthenticationSession` に渡す。
-/// iOS のアプリから使う方法は公式の資料に無い。この受け方が実機で動くかは未確認
+/// iOS のアプリから使う方法は公式の資料に無いが、この受け方は実機で動いた（0.16.0。#273）
 @MainActor
 final class ChatGPTLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Failure: Error {
