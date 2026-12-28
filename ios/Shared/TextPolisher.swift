@@ -182,11 +182,11 @@ enum TextPolisher {
         }
 
         /// 選んだ文を直すとき。失敗しても文は変わらず、途中でやめられるので長めに待つ。
-        /// 2,000文字を全部書き直すと10秒ほどかかる（eval/README.md）
-        static let editMaximum: TimeInterval = 25
+        /// 全部書き直すと、2,000文字で13秒、6,000文字で30秒ほどかかる（eval/README.md）
+        static let editMaximum: TimeInterval = 60
 
         static func secondsForEdit(characters count: Int) -> TimeInterval {
-            min(8 + Double(count) / charactersPerSecond, editMaximum)
+            min(10 + Double(count) / charactersPerSecond, editMaximum)
         }
     }
 
@@ -204,8 +204,14 @@ enum TextPolisher {
         }
     }
 
-    /// 声で指示できる文の長さ
-    static let editLimit = 2000
+    /// 声で指示できる長さ
+    static let editLimit = 6000
+    /// 応答の長さの上限（トークン）。思考の分も含む。思考は切れず、1024 では長い入力の整形が途切れた（#110）
+    private static let maxTokens = 4096
+
+    /// 全部書き直すと、1文字あたり1.3トークンほど使う。足りないと途中で切れて失敗するので、余裕を持たせる（#231）
+    private static func maxTokensForEdit(characters count: Int) -> Int { max(maxTokens, 2048 + count * 2) }
+
     /// 指示の意味が取れないことを表す出力（`editPrompt` の決まり）
     private static let unclearOutput = "<unclear>"
     /// 質問への答えの目印（`editPrompt` の決まり）
@@ -225,6 +231,8 @@ enum TextPolisher {
     - フィラー（「えー」「えっと」など）は無視し、言い直しは言い直した後の内容に従う
     - 音声認識の聞き間違いは、選んだ文に出てくる語を手がかりに読み替える
     - 「短く」「丁寧に」「箇条書きに」「英語にして」のような全体への指示は、文全体に当てはめる。意味と伝える相手は変えない
+    - 「要約して」「要点だけ」「まとめて」と言われたら、文全体の要点だけを短くまとめる。大事な数・日時・名前・頼みごとは落とさない
+    - 「いい感じに直して」「きれいにして」のような大まかな指示は、誤字と読みにくいところを直す指示として扱う。内容は減らさない
     - 「〜を足して」と言われたら、話した内容だけを、前後の口調に合わせて足す
     - 「〜を消して」で全部が消えるときは、<empty> とだけ出力する
 
@@ -295,7 +303,8 @@ enum TextPolisher {
         let message = "<selection>\(core)</selection>\n<count>\(count)</count>\n<instruction>\(instruction)</instruction>"
         let text = try await complete(system: editPrompt + dictionarySection(words, tag: "instruction"),
                                       message: message,
-                                      limit: TimeLimit.secondsForEdit(characters: selection.count), apiKey: apiKey)
+                                      limit: TimeLimit.secondsForEdit(characters: selection.count),
+                                      maxTokens: maxTokensForEdit(characters: selection.count), apiKey: apiKey)
         if text.contains(unclearOutput) { throw Failure.unclear }
         if text.hasPrefix(answerMark) {
             let answer = text.dropFirst(answerMark.count)
@@ -324,7 +333,7 @@ enum TextPolisher {
     }
 
     private static func complete(system: String, message: String, limit: TimeInterval,
-                                 apiKey: String) async throws -> String {
+                                 maxTokens: Int = TextPolisher.maxTokens, apiKey: String) async throws -> String {
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         request.httpMethod = "POST"
         request.timeoutInterval = limit
@@ -333,8 +342,7 @@ enum TextPolisher {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         let body: [String: Any] = [
             "model": AIModel.polish.id,
-            // 思考は切れず、思考の分もここに含まれる。1024 では長い入力が途切れた（#110）
-            "max_tokens": 4096,
+            "max_tokens": maxTokens,
             "output_config": ["effort": "low"],
             "system": system,
             "messages": [["role": "user", "content": message]],
