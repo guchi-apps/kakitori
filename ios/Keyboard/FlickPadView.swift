@@ -461,6 +461,8 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
 
         func show(_ text: String, font: UIFont, selected: Bool, grid: Bool, leading: Bool) {
             label.textAlignment = leading ? .left : .center
+            // 書き出しが同じ住所やアドレスは、末尾が見えないと見分けられない
+            label.lineBreakMode = leading ? .byTruncatingMiddle : .byTruncatingTail
             label.text = text
             label.font = font
             separator.isHidden = !grid
@@ -581,7 +583,10 @@ final class FlickPadView: UIView {
             isComposing = composing
             candidateBar.show(texts, selected: selected, keepingPosition: keepingPosition)
             openButton.isHidden = texts.isEmpty
-            if texts.isEmpty {
+            if recallTexts != nil {
+                // 登録の一覧は変換候補の更新で閉じたり差し替えたりしない。打ち始めたら閉じる
+                if composing { setExpanded(false) }
+            } else if texts.isEmpty {
                 setExpanded(false)
             } else if isExpanded {
                 candidateGrid.show(texts, selected: selected, keepingPosition: keepingPosition)
