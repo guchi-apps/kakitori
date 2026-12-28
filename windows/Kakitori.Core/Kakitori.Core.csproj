@@ -11,6 +11,11 @@
     <EmbeddedResource Include="../../eval/prompts/rules.txt" LogicalName="rules.txt" />
     <EmbeddedResource Include="../../eval/prompts/memo.txt" LogicalName="memo.txt" />
     <EmbeddedResource Include="../../eval/prompts/issue.txt" LogicalName="issue.txt" />
+    <EmbeddedResource Include="../../eval/prompts/edit.txt" LogicalName="edit.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Kakitori.Tests" />
   </ItemGroup>
 
 </Project>
