@@ -106,3 +106,46 @@ public class CoreTests
         }
     }
 }
+
+public class GpuGuardTests : IDisposable
+{
+    private readonly string directory = Directory.CreateTempSubdirectory().FullName;
+
+    public void Dispose() => Directory.Delete(directory, recursive: true);
+
+    [Fact]
+    public void GPUの途中で終わっていたら次からCPUにする()
+    {
+        new GpuGuard(directory).Begin();
+
+        var next = new GpuGuard(directory);
+        Assert.True(next.DisableAfterCrash());
+        Assert.False(next.Enabled);
+        Assert.False(next.DisableAfterCrash());
+
+        next.Enabled = true;
+        Assert.True(new GpuGuard(directory).Enabled);
+    }
+
+    [Fact]
+    public void 使い終わっていればGPUのままにする()
+    {
+        var guard = new GpuGuard(directory);
+        guard.Begin();
+        guard.End();
+        Assert.False(guard.DisableAfterCrash());
+        Assert.True(guard.Enabled);
+    }
+
+    [Fact]
+    public void 時間の記録は新しい500行だけ残す()
+    {
+        var path = Path.Combine(directory, "timings.txt");
+        File.WriteAllLines(path, Enumerable.Repeat("old", 600));
+        new TimingLog(path).Add("文字起こし", "GPU", TimeSpan.FromSeconds(1.23), TimeSpan.FromSeconds(6));
+
+        var lines = File.ReadAllLines(path);
+        Assert.Equal(500, lines.Length);
+        Assert.EndsWith("\t文字起こし\tGPU\t1.2秒\t録音 6.0秒", lines[^1]);
+    }
+}

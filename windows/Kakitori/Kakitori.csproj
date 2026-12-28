@@ -16,10 +16,18 @@
     <PackageReference Include="NAudio.WinMM" Version="3.4.0" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Kakitori.Core/Kakitori.Core.csproj" />
   </ItemGroup>
+
+  <!-- Vulkan 版のパッケージは Linux 用（約60MB）も一緒に出力するので外す -->
+  <Target Name="RemoveLinuxRuntime" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <None Remove="@(None)" Condition="'%(None.TargetPath)' != '' and $([System.String]::Copy('%(None.TargetPath)').Contains('linux-x64'))" />
+    </ItemGroup>
+  </Target>
 
 </Project>

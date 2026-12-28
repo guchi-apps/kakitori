@@ -70,10 +70,12 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 
 ## Windows 版（`windows/`。#279）
 
-タスクトレイに常駐し、Ctrl+Alt+Space で録音を開始・停止して、整えた文を使っているアプリへ貼り付ける。iOS 版とコードは共有しない（共有するのは `eval/prompts/` の整形プロンプトだけ。埋め込みリソースとして取り込む）。かな入力は作らない。**録音・認識・貼り付けは実機で未確認。**
+タスクトレイに常駐し、Ctrl+Alt+Space で録音を開始・停止して、整えた文を使っているアプリへ貼り付ける。iOS 版とコードは共有しない（共有するのは `eval/prompts/` の整形プロンプトだけ。埋め込みリソースとして取り込む）。かな入力は作らない。録音・認識・貼り付けは実機で動いた（#303）。**GPU での認識は実機で未確認。**
 
 - `Kakitori.Core/` — 画面に依存しない部分（整形の通信、無音の判定、認識モデルの取得）。整形のリクエストの形・打ち切り時間・失敗時の扱いは iOS 版の `TextPolisher.swift` に合わせる
-- `Kakitori/` — 常駐アプリ（.NET 10 の WinForms。録音は NAudio、認識は Whisper.net の CPU 版）
+- `Kakitori/` — 常駐アプリ（.NET 10 の WinForms。録音は NAudio、認識は Whisper.net）
+  - `Recognizer.cs` — 起動時にモデルを読み込み、Vulkan 版（GPU）で動かす。使えなければ CPU（#303）。GPU が無くても Whisper は黙って CPU で動くので、Whisper のログ（`using Vulkan…`）で見分ける。Whisper.net の版を上げるときは、この文言が変わっていないか確かめる。ドライバーの中で落ちると例外で受け取れないので、使っている間だけ印を置き（`Kakitori.Core/GpuGuard.cs`）、残っていたら次の起動から CPU にする。GPU のメモリ不足・古いドライバーでの動きと、常駐中のメモリの量は実機で未確認
+  - 工程ごとの時間は `%LOCALAPPDATA%\kakitori\timings.txt`（`TimingLog.cs`）。文は書かない
 - `Kakitori.Tests/` — Core のテスト
 - 文字起こしは PC 内の Whisper（large-v3-turbo の量子化版。版と SHA-256 を固定して初回に取得）。音声は外へ送らない
 - API キーは DPAPI で暗号化して `%APPDATA%\kakitori` に置く。認識結果と整形結果はファイルにもログにも残さない

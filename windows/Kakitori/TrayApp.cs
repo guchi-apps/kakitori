@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Kakitori.Core;
 
 namespace Kakitori;
@@ -24,12 +25,14 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Hotkey hotkey;
     private readonly StatusWindow status = new();
     private readonly Recorder recorder = new();
-    private readonly Recognizer recognizer = new();
     private readonly System.Windows.Forms.Timer limit = new() { Interval = (int)MaximumRecording.TotalMilliseconds };
     private readonly ToolStripMenuItem copyLast;
     private PolishMode mode = Settings.Mode;
     private State state = State.Idle;
     private Task<string>? modelTask;
+    private Task<Recognizer>? recognizerTask;
+    private readonly ToolStripMenuItem speed = new("認識モデルを読み込んでいません") { Enabled = false };
+    private readonly ToolStripMenuItem compare = new("次の録音で GPU と CPU の時間を比べる") { CheckOnClick = true, Enabled = false };
     /// <summary>直前に入力した文。貼り付けられなかったときに取り出す。メモリにだけ持つ</summary>
     private string? lastText;
     private SettingsForm? settings;
@@ -53,6 +56,18 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         copyLast = new ToolStripMenuItem("直前の文をコピー", null, (_, _) => Paster.Copy(lastText!)) { Enabled = false };
         menu.Items.Add(copyLast);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(speed);
+        menu.Items.Add(compare);
+        var crashed = Settings.Gpu.DisableAfterCrash();
+        var useGpu = new ToolStripMenuItem("GPU で文字起こしする") { CheckOnClick = true, Checked = Settings.Gpu.Enabled };
+        useGpu.CheckedChanged += (_, _) =>
+        {
+            Settings.Gpu.Enabled = useGpu.Checked;
+            Notify($"次に起動したときから、{(useGpu.Checked ? "GPU" : "CPU")} で文字起こしします");
+        };
+        menu.Items.Add(useGpu);
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("設定…", null, (_, _) => ShowSettings());
         menu.Items.Add("終了", null, (_, _) => ExitThread());
 
@@ -61,6 +76,7 @@ internal sealed class TrayApp : ApplicationContext
         hotkey.Pressed += OnHotkey;
         limit.Tick += (_, _) => OnHotkey();
         if (!hotkey.IsRegistered) Notify($"{HotkeyName} を登録できません。ほかのアプリが使っています");
+        else if (crashed) Notify("前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます");
         _ = PrepareModelAsync();
     }
 
@@ -112,9 +128,18 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        status.Display("文字起こし中…");
-        var model = await modelTask!;
-        var transcript = await Task.Run(() => recognizer.RecognizeAsync(model, samples));
+        if (LoadRecognizerAsync() is { IsCompleted: false }) status.Display("認識モデルを読み込み中…");
+        var recognizer = await LoadRecognizerAsync();
+        status.Display($"文字起こし中（{recognizer.Device}）…");
+        var audio = TimeSpan.FromSeconds((double)samples.Length / Audio.SampleRate);
+        var wasGpu = recognizer.UsesGpu;
+        var watch = Stopwatch.StartNew();
+        var transcript = await Task.Run(() => recognizer.RecognizeAsync(samples));
+        var recognition = watch.Elapsed;
+        var device = wasGpu && !recognizer.UsesGpu ? "GPU で失敗し CPU" : recognizer.Device;
+        Settings.Timings.Add("文字起こし", device, recognition, audio);
+        speed.Text = $"{device}: 文字起こし {TimingLog.Seconds(recognition)}";
+        compare.Enabled = recognizer.UsesGpu;
         if (transcript.Length == 0)
         {
             Notify("聞き取れませんでした");
@@ -123,7 +148,14 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         status.Display("整えています…");
-        var result = await new ClaudePolisher(apiClient).PolishAsync(transcript, mode, Settings.ApiKey);
+        var apiKey = Settings.ApiKey;
+        watch.Restart();
+        var result = await new ClaudePolisher(apiClient).PolishAsync(transcript, mode, apiKey);
+        if (apiKey is not null)
+        {
+            Settings.Timings.Add("整形", "API", watch.Elapsed);
+            speed.Text += $"・整形 {TimingLog.Seconds(watch.Elapsed)}";
+        }
         var pasted = true;
         if (result.Text.Length > 0)
         {
@@ -135,6 +167,15 @@ internal sealed class TrayApp : ApplicationContext
         var unpolished = result.Notice is null ? "" : $"{result.Notice}整えていません。";
         if (!pasted) Notify($"{unpolished}貼り付け先が変わったため、クリップボードに入れました");
         else if (result.Notice is not null) Notify($"{result.Notice}、認識結果をそのまま入力しました");
+
+        if (compare.Checked && recognizer.UsesGpu)
+        {
+            compare.Checked = false;
+            status.Display("CPU の時間を測っています…");
+            var cpu = await Task.Run(() => recognizer.MeasureCpuAsync(samples));
+            Settings.Timings.Add("文字起こし（比較）", "CPU", cpu, audio);
+            Notify($"録音 {TimingLog.Seconds(audio)}の文字起こし: GPU {TimingLog.Seconds(recognition)}・CPU {TimingLog.Seconds(cpu)}");
+        }
         Reset();
     }
 
@@ -147,10 +188,58 @@ internal sealed class TrayApp : ApplicationContext
         status.Hide();
     }
 
+    /// <summary>モデルを取得した後に、読み込みまで済ませる。失敗していたらやり直す</summary>
+    private Task<Recognizer> LoadRecognizerAsync()
+    {
+        if (recognizerTask is { IsFaulted: false, IsCanceled: false }) return recognizerTask;
+        return recognizerTask = LoadAsync();
+
+        async Task<Recognizer> LoadAsync()
+        {
+            var recognizer = new Recognizer(await modelTask!, Settings.Gpu);
+            speed.Text = "認識モデルを読み込み中…";
+            try
+            {
+                var watch = Stopwatch.StartNew();
+                await Task.Run(recognizer.LoadAsync);
+                Settings.Timings.Add("読み込み", recognizer.Device, watch.Elapsed);
+                speed.Text = $"{recognizer.Device}: 読み込み {TimingLog.Seconds(watch.Elapsed)}";
+                compare.Enabled = recognizer.UsesGpu;
+                return recognizer;
+            }
+            catch
+            {
+                speed.Text = "認識モデルを読み込めませんでした";
+                throw;
+            }
+        }
+    }
+
+    private async Task PreloadAsync()
+    {
+        try
+        {
+            await LoadRecognizerAsync();
+        }
+        catch (Exception e)
+        {
+            Notify($"認識モデルを読み込めませんでした。次に話したときに再試行します（{e.Message}）");
+        }
+    }
+
     private Task PrepareModelAsync()
     {
         if (modelTask is { IsFaulted: false, IsCanceled: false }) return modelTask;
-        return modelTask = DownloadAsync();
+        modelTask = DownloadAsync();
+        _ = PreloadAfterDownloadAsync(modelTask);
+        return modelTask;
+
+        async Task PreloadAfterDownloadAsync(Task download)
+        {
+            // 取得の失敗は DownloadAsync が知らせる
+            await download.ContinueWith(_ => { }, TaskScheduler.Default);
+            if (download.IsCompletedSuccessfully) await PreloadAsync();
+        }
 
         async Task<string> DownloadAsync()
         {
@@ -196,7 +285,9 @@ internal sealed class TrayApp : ApplicationContext
         hotkey.Dispose();
         recorder.Cancel();
         // 認識の途中で解放すると落ちるので、そのときはプロセスの終了に任せる
-        if (state != State.Working) recognizer.Dispose();
+        if (state != State.Working && recognizerTask is { IsCompletedSuccessfully: true }) recognizerTask.Result.Dispose();
+        // 使っている途中でも、自分で終了したときは落ちた扱いにしない
+        Settings.Gpu.End();
         base.ExitThreadCore();
     }
 }
