@@ -87,6 +87,8 @@ final class AppState {
 
     private(set) var hasAPIKey = false
     private(set) var isChatGPTLoggedIn = false
+    /// ログインした記録がある（ログインが切れた後も残る）
+    private(set) var isChatGPTRegistered = false
     /// 選んだ AI を使う準備ができている
     private(set) var isAIReady = false
     private(set) var micGranted = false
@@ -123,6 +125,7 @@ final class AppState {
     func refreshStatus() {
         hasAPIKey = APIKeyStore.read() != nil
         isChatGPTLoggedIn = ChatGPTAccount.isLoggedIn
+        isChatGPTRegistered = ChatGPTAccount.isRegistered
         isAIReady = aiProvider == .claude ? hasAPIKey : isChatGPTLoggedIn
         micGranted = Permissions.micGranted
         speechGranted = Permissions.speechGranted

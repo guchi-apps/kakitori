@@ -121,7 +121,7 @@ private struct ChatGPTAccountRows: View {
                 if isWorking {
                     ProgressView()
                 } else if state.isChatGPTLoggedIn {
-                    Button("ログアウト") { confirmingLogOut = true }.buttonStyle(AccentButtonStyle(prominent: false))
+                    logOutButton
                 } else {
                     Button("ChatGPT で続ける") { logIn() }.buttonStyle(AccentButtonStyle())
                 }
@@ -131,6 +131,10 @@ private struct ChatGPTAccountRows: View {
                     Button("利用枠を管理") { openURL(ChatGPTAccount.usageURL) }
                         .buttonStyle(AccentButtonStyle(prominent: false))
                 }
+            }
+            // ログインが切れた後に別のアカウントへ替えるには、先にログアウトが要る
+            if !state.isChatGPTLoggedIn, state.isChatGPTRegistered, !isWorking {
+                CardRow(title: "別のアカウントを使う") { logOutButton }
             }
             if let message {
                 Text(message)
@@ -148,6 +152,10 @@ private struct ChatGPTAccountRows: View {
         .confirmationDialog("ChatGPT からログアウトしますか？", isPresented: $confirmingLogOut, titleVisibility: .visible) {
             Button("ログアウト", role: .destructive) { logOut() }
         }
+    }
+
+    private var logOutButton: some View {
+        Button("ログアウト") { confirmingLogOut = true }.buttonStyle(AccentButtonStyle(prominent: false))
     }
 
     private func logIn() {
@@ -231,7 +239,7 @@ private struct DailyTokensCard: View {
 
     /// 棒の上は幅が狭いので、少額は記号で書く
     private static func shortDollars(_ value: Double) -> String {
-        value < 0.01 ? "<$0.01" : AIView.dollars(value)
+        value > 0 && value < 0.01 ? "<$0.01" : AIView.dollars(value)
     }
 
     /// 9,800 や 1.5万
