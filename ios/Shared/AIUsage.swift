@@ -17,7 +17,15 @@ struct AIModel {
     static let all = [polish]
 
     func cost(of tokens: AITokens) -> Double {
-        (Double(tokens.input) * inputPrice + Double(tokens.output) * outputPrice) / 1_000_000
+        inputCost(of: tokens) + outputCost(of: tokens)
+    }
+
+    func inputCost(of tokens: AITokens) -> Double {
+        Double(tokens.input) * inputPrice / 1_000_000
+    }
+
+    func outputCost(of tokens: AITokens) -> Double {
+        Double(tokens.output) * outputPrice / 1_000_000
     }
 }
 
