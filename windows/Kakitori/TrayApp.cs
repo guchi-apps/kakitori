@@ -63,7 +63,8 @@ internal sealed class TrayApp : ApplicationContext
     private DictionaryForm? dictionary;
     private readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60_000 };
     private readonly ToolStripMenuItem updateItem = new();
-    private bool checkingUpdate;
+    /// <summary>新しい版の確認中か入れ替え中。重ねて始めると、ウィンドウの表示が上書きされる</summary>
+    private bool updateBusy;
     private DateTimeOffset nextUpdateCheck = DateTimeOffset.MinValue;
     /// <summary>取得も照合も済んだ新しい版</summary>
     private (Version Version, string Setup)? readyUpdate;
@@ -653,7 +654,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>1分ごとに呼ぶ。新しい版を取得しておき、PC を使っていないときに入れ替える</summary>
     private async Task AutoUpdateAsync()
     {
-        if (!Settings.AutoUpdate || checkingUpdate) return;
+        if (!Settings.AutoUpdate || updateBusy) return;
         if (DateTimeOffset.Now >= nextUpdateCheck)
         {
             try
@@ -673,7 +674,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <param name="fromWindow">ウィンドウのボタンから。版の横に出す状況は通知せず、入れ替えた後にウィンドウを開き直す</param>
     private async Task UpdateNowAsync(bool fromWindow)
     {
-        if (checkingUpdate) return;
+        if (updateBusy) return;
         try
         {
             if (!fromWindow) Notify("新しい版を確認しています");
@@ -706,7 +707,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private async Task FindUpdateAsync(bool skipFailed)
     {
-        checkingUpdate = true;
+        updateBusy = true;
         updateItem.Enabled = false;
         nextUpdateCheck = DateTimeOffset.Now + UpdateInterval;
         ShowUpdateState(UpdateNote.Checking);
@@ -724,7 +725,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         finally
         {
-            checkingUpdate = false;
+            updateBusy = false;
             updateItem.Enabled = true;
             ShowUpdateState(note);
         }
@@ -736,6 +737,8 @@ internal sealed class TrayApp : ApplicationContext
     {
         // 入れ替える間に、録音を始めさせない
         state = State.Working;
+        updateBusy = true;
+        updateItem.Enabled = false;
         main.ShowRecordButton("更新しています…", recording: false, enabled: false);
         ShowUpdateState(UpdateNote.Installing);
         string reason;
@@ -754,6 +757,8 @@ internal sealed class TrayApp : ApplicationContext
         Settings.Updates.Finish(Installation.Version);
         // 記録できなかったときも、すぐには繰り返さない
         readyUpdate = null;
+        updateBusy = false;
+        updateItem.Enabled = true;
         updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
         Reset();
         ShowUpdateState(UpdateNote.InstallFailed);
