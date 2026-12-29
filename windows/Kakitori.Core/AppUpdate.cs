@@ -83,21 +83,36 @@ public sealed class UpdateRecord(string directory)
         File.WriteAllText(PendingPath, version.ToString());
     }
 
-    /// <summary>直前の入れ替えの結果。1回だけ返す</summary>
+    /// <summary>直前の入れ替えの結果。1回だけ返す。ファイルを使えないときも起動は続けられるように、例外にせず None を返す（次の起動で確かめ直す）</summary>
     public UpdateOutcome Finish(Version current)
     {
-        if (Read(PendingPath) is not { } target) return UpdateOutcome.None;
-        File.Delete(PendingPath);
-        if (current >= target)
+        try
         {
-            File.Delete(FailedPath);
-            return UpdateOutcome.Updated;
+            if (Read(PendingPath) is not { } target) return UpdateOutcome.None;
+            var updated = current >= target;
+            if (updated) File.Delete(FailedPath);
+            else File.WriteAllText(FailedPath, target.ToString());
+            File.Delete(PendingPath);
+            return updated ? UpdateOutcome.Updated : UpdateOutcome.Failed;
         }
-        File.WriteAllText(FailedPath, target.ToString());
-        return UpdateOutcome.Failed;
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return UpdateOutcome.None;
+        }
     }
 
-    public bool HasFailed(Version version) => Read(FailedPath) == version;
+    /// <summary>自動では入れ直さない版か。結果を確かめられていない版と、記録を読めないときも含める</summary>
+    public bool HasFailed(Version version)
+    {
+        try
+        {
+            return Read(FailedPath) == version || Read(PendingPath) == version;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     private static Version? Read(string path) =>
         File.Exists(path) && Version.TryParse(File.ReadAllText(path), out var version) ? version : null;

@@ -733,14 +733,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             reason = e.Message;
         }
-        try
-        {
-            Settings.Updates.Finish(Installation.Version);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // 記録できなくても、録音はできるように戻す
-        }
+        Settings.Updates.Finish(Installation.Version);
         // 記録できなかったときも、すぐには繰り返さない
         readyUpdate = null;
         updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
