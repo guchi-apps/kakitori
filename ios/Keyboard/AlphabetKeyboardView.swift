@@ -30,6 +30,8 @@ final class AlphabetKeyboardView: UIView {
     private let kind: Kind
     /// 押しているキーの上に出す拡大表示
     private var popups: [ObjectIdentifier: UIView] = [:]
+    private var keyGrid: UIView?
+    private var hitArea: KeyHitArea?
 
     init(kind: Kind) {
         self.kind = kind
@@ -44,6 +46,14 @@ final class AlphabetKeyboardView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    /// キーのすき間と余白は、いちばん近いキーが受ける。上の空きは除く（#352）
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard !isHidden, isUserInteractionEnabled, alpha > 0.01, bounds.contains(point), let hitArea, let keyGrid,
+              point.y >= keyGrid.convert(keyGrid.bounds, to: self).minY - 6 else { return hit }
+        return hitArea.resolve(point, in: self, hit: hit)
+    }
 
     private func build() {
         let rows = kind == .letters ? ["qwertyuiop", "asdfghjkl", "zxcvbnm"] : Self.numberPages[0]
@@ -115,6 +125,10 @@ final class AlphabetKeyboardView: UIView {
             applyPage()
         }
         KeyFeedback.attach(in: self)
+        backgroundColor = KeyHitArea.backgroundColor
+        keyGrid = stack
+        // 「a」の左と「l」の右の余白まで届く距離
+        hitArea = KeyHitArea(container: stack, limit: 24)
     }
 
     private func characterKey(_ character: Character) -> UIButton {

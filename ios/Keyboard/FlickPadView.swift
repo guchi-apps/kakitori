@@ -174,7 +174,7 @@ final class FlickButton: UIControl {
 }
 
 /// 「空白」キー。タップは半角スペース、左へフリックすると全角スペースを入れる（指を戻せば半角。#190）
-final class SpaceKey: UIButton {
+final class SpaceKey: KeyButton {
     var onAction: ((KeyAction) -> Void)?
     var onBegin: (() -> Void)?
     /// 変換中（「次候補」）は、フリックしてもタップと同じにする
@@ -542,6 +542,9 @@ private final class FilledRowsLayout: UICollectionViewLayout {
 final class FlickPadView: UIView {
     enum Kind { case kana, number }
 
+    /// 帯とキー、キーどうしのすき間
+    private static let spacing: CGFloat = 6
+
     var onAction: ((KeyAction) -> Void)?
     var onSelectCandidate: ((Int) -> Void)?
     let globeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
@@ -569,6 +572,9 @@ final class FlickPadView: UIView {
     private let deleteKey = DeleteKey()
     private var modifyButton: UIButton?
     private weak var activeKey: FlickButton?
+    /// 5 列 × 4 段のキー。候補の帯は含まない
+    private var keyGrid: UIView?
+    private var hitArea: KeyHitArea?
 
     init(kind: Kind) {
         self.kind = kind
@@ -612,7 +618,8 @@ final class FlickPadView: UIView {
 
     /// 角にあって押しにくいキーの、反応する範囲を広げる（#202・#235）。
     /// 一覧を開く・閉じるボタンは、上端と右端の余白、左の候補の端、下の削除キーの上の端まで。
-    /// 削除キーは右端の余白まで。上の端は、一覧のボタンが出ている間だけ譲る
+    /// 削除キーは右端の余白まで。上の端は、一覧のボタンが出ている間だけ譲る。
+    /// ほかのキーのすき間と余白は、いちばん近いキーが受ける（#352）
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !isHidden, isUserInteractionEnabled, alpha > 0.01, bounds.contains(point) else {
             return super.hitTest(point, with: event)
@@ -624,7 +631,10 @@ final class FlickPadView: UIView {
             if point.x >= left, point.y < deleteFrame.minY + 6 { return button }
         }
         if point.x >= deleteFrame.minX, point.y >= deleteFrame.minY, point.y < deleteFrame.maxY { return deleteKey }
-        return super.hitTest(point, with: event)
+        let hit = super.hitTest(point, with: event)
+        guard let hitArea, let keyGrid,
+              point.y >= keyGrid.convert(keyGrid.bounds, to: self).minY - Self.spacing else { return hit }
+        return hitArea.resolve(point, in: self, hit: hit)
     }
 
     /// 登録の呼び出しの一覧を開いていれば閉じる
@@ -759,12 +769,12 @@ final class FlickPadView: UIView {
         let middleColumns = middle.map { column($0) }
         let rightColumn = UIStackView(arrangedSubviews: [deleteKey, spaceButton, returnButton])
         rightColumn.axis = .vertical
-        rightColumn.spacing = 6
+        rightColumn.spacing = Self.spacing
 
         let grid = row([leftColumn] + middleColumns + [rightColumn])
         let stack = UIStackView(arrangedSubviews: [bar, grid])
         stack.axis = .vertical
-        stack.spacing = 6
+        stack.spacing = Self.spacing
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         coveredViews = [bar, leftColumn] + middleColumns
@@ -819,6 +829,9 @@ final class FlickPadView: UIView {
             candidateBar.trailingAnchor.constraint(equalTo: openButton.leadingAnchor),
         ])
         KeyFeedback.attach(in: self)
+        backgroundColor = KeyHitArea.backgroundColor
+        keyGrid = grid
+        hitArea = KeyHitArea(container: grid, limit: 12)
         showCandidates([], selected: nil, reading: "")
     }
 
@@ -867,14 +880,14 @@ final class FlickPadView: UIView {
     private func column(_ views: [UIView]) -> UIStackView {
         let stack = UIStackView(arrangedSubviews: views)
         stack.axis = .vertical
-        stack.spacing = 6
+        stack.spacing = Self.spacing
         stack.distribution = .fillEqually
         return stack
     }
 
     private func row(_ views: [UIView]) -> UIStackView {
         let stack = UIStackView(arrangedSubviews: views)
-        stack.spacing = 6
+        stack.spacing = Self.spacing
         stack.distribution = .fillEqually
         return stack
     }

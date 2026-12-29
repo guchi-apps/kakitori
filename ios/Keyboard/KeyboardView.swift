@@ -499,7 +499,7 @@ final class KeyboardView: UIView {
     }
 
     static func makeKey(color: UIColor) -> UIButton {
-        let button = UIButton(type: .system)
+        let button = KeyButton(type: .system)
         styleKey(button, color: color)
         return button
     }
