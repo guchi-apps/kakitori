@@ -76,7 +76,7 @@ jobs:
       - name: Show installer logs
         if: failure()
         shell: pwsh
-        run: Get-Content install.log, update.log -Tail 60 -ErrorAction SilentlyContinue
+        run: Get-Content install.log, update.log, auto-update.log -Tail 60 -ErrorAction SilentlyContinue
 
       - name: Upload
         uses: actions/upload-artifact@v4

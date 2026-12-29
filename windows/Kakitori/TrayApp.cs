@@ -15,6 +15,9 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>止め忘れたときに録音を終える長さ</summary>
     private static readonly TimeSpan MaximumRecording = TimeSpan.FromMinutes(5);
     private const string AppName = "kakitori";
+    private static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(6);
+    /// <summary>自動で更新するまでに、PC に触っていない長さ。起動し直すと「直前の文をコピー」の文も消える</summary>
+    private static readonly TimeSpan UpdateIdle = TimeSpan.FromMinutes(10);
 
     /// <summary>声で指示する文と、それを選んでいた画面</summary>
     private sealed record Selection(string Text, IntPtr Window);
@@ -57,8 +60,15 @@ internal sealed class TrayApp : ApplicationContext
     private Task preview = Task.CompletedTask;
     private HistoryForm? history;
     private DictionaryForm? dictionary;
+    private readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60_000 };
+    private readonly ToolStripMenuItem updateItem = new();
+    private bool checkingUpdate;
+    private DateTimeOffset nextUpdateCheck = DateTimeOffset.MinValue;
+    /// <summary>取得も照合も済んだ新しい版</summary>
+    private (Version Version, string Setup)? readyUpdate;
 
-    public TrayApp()
+    /// <param name="background">更新の後の起動。ウィンドウを開かない</param>
+    public TrayApp(bool background)
     {
         var menu = new ContextMenuStrip();
         var modes = Enum.GetValues<PolishMode>()
@@ -97,6 +107,18 @@ internal sealed class TrayApp : ApplicationContext
         };
         menu.Items.Add(useGpu);
         menu.Items.Add(new ToolStripSeparator());
+        if (Installation.IsInstalled)
+        {
+            updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
+            updateItem.Click += (_, _) => _ = UpdateNowAsync();
+            menu.Items.Add(updateItem);
+            var auto = new ToolStripMenuItem("自動で更新する") { CheckOnClick = true, Checked = Settings.AutoUpdate };
+            auto.CheckedChanged += (_, _) => Settings.AutoUpdate = auto.Checked;
+            menu.Items.Add(auto);
+            menu.Items.Add(new ToolStripSeparator());
+            updateTimer.Tick += (_, _) => _ = AutoUpdateAsync();
+            updateTimer.Start();
+        }
         menu.Items.Add("設定…", null, (_, _) => ShowSettings());
         menu.Items.Add("終了", null, (_, _) => ExitThread());
 
@@ -123,7 +145,7 @@ internal sealed class TrayApp : ApplicationContext
         limit.Tick += (_, _) => Toggle();
         meter.Tick += (_, _) => ShowRecording();
         RegisterHotkey();
-        ShowMain();
+        if (!background) ShowMain();
         var notice = !hotkey.IsRegistered ? $"{choice.Title} を登録できません。ほかのアプリが使っています"
             : !editHotkey.IsRegistered ? $"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています"
             : crashed ? "前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます"
@@ -132,6 +154,13 @@ internal sealed class TrayApp : ApplicationContext
         if (Settings.ResetTakenHotkey())
             notice = $"{HotkeyChoice.Edit.Title} は声の指示に使うため、録音のキーを {HotkeyChoice.Default.Title} に戻しました。「設定…」で変えられます"
                      + (notice is null ? "" : $"\n{notice}");
+        var updated = Settings.Updates.Finish(Installation.Version) switch
+        {
+            UpdateOutcome.Updated => $"v{Installation.Version} に更新しました",
+            UpdateOutcome.Failed => "更新できませんでした。トレイのメニューの「更新を確認する」でやり直せます",
+            _ => null,
+        };
+        if (updated is not null) notice = updated + (notice is null ? "" : $"\n{notice}");
         if (notice is not null) Notify(notice);
         _ = PrepareModelAsync();
     }
@@ -596,6 +625,102 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    /// <summary>1分ごとに呼ぶ。新しい版を取得しておき、PC を使っていないときに入れ替える</summary>
+    private async Task AutoUpdateAsync()
+    {
+        if (!Settings.AutoUpdate || checkingUpdate) return;
+        if (DateTimeOffset.Now >= nextUpdateCheck)
+        {
+            try
+            {
+                await FindUpdateAsync(skipFailed: true);
+            }
+            catch (Exception)
+            {
+                // 通信できないときなど。次の確認でやり直すので知らせない
+            }
+        }
+        if (readyUpdate is not { } ready || Settings.Updates.HasFailed(ready.Version)) return;
+        // 認識モデルの取得を途中で止めると、初めからやり直しになる
+        if (state != State.Idle || modelTask is { IsCompleted: false } || Installation.UserIdle < UpdateIdle) return;
+        // 設定や単語帳の、書きかけの内容を失わせない
+        if (Application.OpenForms.Cast<Form>().Any(form => form != main && form.Visible)) return;
+        await InstallUpdateAsync(ready.Version, ready.Setup);
+    }
+
+    private async Task UpdateNowAsync()
+    {
+        if (checkingUpdate) return;
+        try
+        {
+            Notify("新しい版を確認しています");
+            await FindUpdateAsync(skipFailed: false);
+        }
+        catch (Exception e)
+        {
+            Notify($"新しい版を確認できませんでした（{e.Message}）");
+            return;
+        }
+        if (readyUpdate is not { } ready) Notify($"v{Installation.Version} が最新です");
+        else if (state != State.Idle) Notify("録音や処理が終わってから、もう一度選んでください");
+        else await InstallUpdateAsync(ready.Version, ready.Setup);
+    }
+
+    private async Task FindUpdateAsync(bool skipFailed)
+    {
+        checkingUpdate = true;
+        updateItem.Enabled = false;
+        nextUpdateCheck = DateTimeOffset.Now + UpdateInterval;
+        try
+        {
+            // 途中で通信が止まったまま、次の確認ができなくなるのを防ぐ
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            var update = await AppUpdate.FindAsync(downloadClient, Installation.Version, limit.Token);
+            if (update is null || skipFailed && Settings.Updates.HasFailed(update.Version)) return;
+            var setup = await Task.Run(() => update.DownloadAsync(downloadClient, Settings.UpdateDirectory, limit.Token));
+            readyUpdate = (update.Version, setup);
+            updateItem.Text = $"v{update.Version} に更新する（今は v{Installation.Version}）";
+        }
+        finally
+        {
+            checkingUpdate = false;
+            updateItem.Enabled = true;
+        }
+    }
+
+    private async Task InstallUpdateAsync(Version version, string setup)
+    {
+        // 入れ替える間に、録音を始めさせない
+        state = State.Working;
+        main.ShowRecordButton("更新しています…", recording: false, enabled: false);
+        string reason;
+        try
+        {
+            Settings.Updates.Begin(version);
+            using var installer = Installation.Update(setup);
+            // うまく進めば、待つ間にインストーラーがこのアプリを終わらせる
+            await installer.WaitForExitAsync();
+            reason = $"番号 {installer.ExitCode}";
+        }
+        catch (Exception e)
+        {
+            reason = e.Message;
+        }
+        try
+        {
+            Settings.Updates.Finish(Installation.Version);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // 記録できなくても、録音はできるように戻す
+        }
+        // 記録できなかったときも、すぐには繰り返さない
+        readyUpdate = null;
+        updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
+        Reset();
+        Notify($"v{version} に更新できませんでした（{reason}）");
+    }
+
     private void Notify(string message)
     {
         main.ShowMessage(message);
@@ -637,6 +762,7 @@ internal sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         meter.Stop();
+        updateTimer.Stop();
         tray.Visible = false;
         tray.Dispose();
         hotkey.Dispose();
