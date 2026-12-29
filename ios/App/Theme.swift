@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 本体アプリの色と書体。無地の白・黒に山吹を 1 色。山吹は「今日・現在・オン」とアイコンに使う。
+/// 例外は「AI」の画面の青緑で、ChatGPT を Claude（山吹）と分けるためだけに使う。
 /// 文字は同梱の LINE Seed JP（`App/Fonts/`。SIL OFL）。キーボードは iOS 標準の書体のまま。
 enum Theme {
     static let background = dynamic(light: 0xF6F5F2, dark: 0x0F0E0C)
@@ -21,6 +22,10 @@ enum Theme {
     /// 棒グラフ・控えめなボタンの面
     static let muted = dynamic(light: 0xE7E4DC, dark: 0x302D26)
     static let danger = dynamic(light: 0xB8332A, dark: 0xFF9B92)
+    /// ChatGPT の青緑。「AI」の画面で Claude（山吹）と分けるためだけに使う
+    static let chatGPT = dynamic(light: 0x1F7F73, dark: 0x3DB3A3)
+    static let onChatGPT = dynamic(light: 0xFFFFFF, dark: 0x17140C)
+    static let chatGPTText = dynamic(light: 0x1F6F65, dark: 0x6FD0C2)
 
     /// カードの角の丸み
     static let radius: CGFloat = 22
@@ -91,6 +96,16 @@ private extension UIColor {
     }
 }
 
+/// 「AI」の画面での提供元の色
+extension AIProvider {
+    /// 面・棒・印
+    var color: Color { self == .claude ? Theme.accent : Theme.chatGPT }
+    /// `color` の上の文字
+    var onColor: Color { self == .claude ? Theme.onAccent : Theme.onChatGPT }
+    /// 地の上で読める濃さの文字
+    var textColor: Color { self == .claude ? Theme.tint : Theme.chatGPTText }
+}
+
 // MARK: - ヘッダー
 
 /// 画面の上の見出し。スクロールした本文がこの下を通るので、地の色で塗る
@@ -135,11 +150,12 @@ extension ScreenHeader where Trailing == EmptyView, Accessory == EmptyView {
 struct HeaderPill: View {
     let text: String
     var dot = false
+    var dotColor = Theme.accent
 
     var body: some View {
         HStack(spacing: 6) {
             if dot {
-                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                Circle().fill(dotColor).frame(width: 8, height: 8)
             }
             Text(text)
         }
