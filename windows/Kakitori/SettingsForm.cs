@@ -47,9 +47,16 @@ internal sealed class SettingsForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
 
-        const string guide = "欄を選んで、使いたいキーを押してから保存します（Ctrl か Alt を含む組み合わせ）。\n"
-                             + "右側の Alt を押すと「右Alt」として登録し、左の Alt では反応しません。";
-        hotkeyNote.Text = guide;
+        // 欄を操作する前に読めるように欄の上に置き、結果の表示（hotkeyNote）とは分ける
+        var guide = new Label
+        {
+            Text = "キーを変えるには、欄をクリックして使いたいキーを押し、「保存」を押します。\n"
+                   + "使えるのは Ctrl か Alt を含む組み合わせです（Ctrl+A・C・V・X・Z と記号のキーは除く）。\n"
+                   + "右側の Alt を押すと「右Alt」として登録し、左の Alt では反応しません。",
+            AutoSize = true,
+            MaximumSize = new Size(480, 0),
+            Margin = new Padding(3, 3, 3, 10),
+        };
         var hotkeyLine = HotkeyLine(hotkey, () => choice, changeHotkey);
         var editHotkeyLine = HotkeyLine(editHotkey, () => editChoice, changeEditHotkey);
 
@@ -99,6 +106,7 @@ internal sealed class SettingsForm : Form
 
         var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Padding = new Padding(16) };
         panel.Controls.AddRange([
+            guide,
             new Label { Text = "ショートカットキー（話す）", AutoSize = true },
             hotkeyLine,
             new Label { Text = "ショートカットキー（選んだ文への声の指示）", AutoSize = true },
@@ -136,8 +144,24 @@ internal sealed class SettingsForm : Form
     private FlowLayoutPanel HotkeyLine(TextBox box, Func<HotkeyChoice> selected, Func<HotkeyChoice, string?> change)
     {
         box.Text = selected().Title;
-        box.Enter += (_, _) => suspendHotkey();
-        box.Leave += (_, _) => resumeHotkey();
+        var waiting = "";
+        box.Enter += (_, _) =>
+        {
+            suspendHotkey();
+            // キーの入力を待っていることを、欄の中と下の行で示す
+            box.Text = "キーを押してください…";
+            box.BackColor = SystemColors.Info;
+            box.ForeColor = SystemColors.InfoText;
+            hotkeyNote.Text = waiting = $"キーの入力を待っています（今の指定は {selected().Title}）";
+        };
+        box.Leave += (_, _) =>
+        {
+            if (hotkeyNote.Text == waiting) hotkeyNote.Text = "";
+            box.Text = selected().Title;
+            box.ResetBackColor();
+            box.ResetForeColor();
+            resumeHotkey();
+        };
         var save = new Button { Text = "保存", AutoSize = true };
         save.Click += (_, _) => hotkeyNote.Text = change(selected()) ?? $"{selected().Title} を使えるようにしました";
         var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
@@ -236,7 +260,12 @@ internal sealed class SettingsForm : Form
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         var box = hotkey.Focused ? hotkey : editHotkey.Focused ? editHotkey : null;
-        if (box is null || (keyData & (Keys.Control | Keys.Alt)) == 0) return base.ProcessCmdKey(ref msg, keyData);
+        if (box is null) return base.ProcessCmdKey(ref msg, keyData);
+        // 修飾キーだけの間は、続けて押すのを待つ。Tab と Esc は画面の操作に使う
+        var code = keyData & Keys.KeyCode;
+        if (code is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin
+            || ((keyData & (Keys.Control | Keys.Alt)) == 0 && code is Keys.Tab or Keys.Escape))
+            return (keyData & (Keys.Control | Keys.Alt)) != 0 || base.ProcessCmdKey(ref msg, keyData);
         var alt = (keyData & Keys.Alt) != 0;
         var pressed = new HotkeyChoice((int)(keyData & Keys.KeyCode),
             (keyData & Keys.Control) != 0, alt, (keyData & Keys.Shift) != 0,
@@ -246,8 +275,11 @@ internal sealed class SettingsForm : Form
             if (box == hotkey) choice = pressed;
             else editChoice = pressed;
             box.Text = pressed.Title;
+            hotkeyNote.Text = $"{pressed.Title} を選びました。「保存」を押すと使えるようになります";
         }
-        return true;
+        else hotkeyNote.Text = pressed.Problem ?? "この組み合わせは使えません";
+        // Ctrl も Alt も無いキーは、これまでどおり画面の操作（Enter など）に渡す
+        return (keyData & (Keys.Control | Keys.Alt)) != 0 || base.ProcessCmdKey(ref msg, keyData);
     }
 
     [DllImport("user32.dll")] private static extern short GetKeyState(int key);
