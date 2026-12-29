@@ -29,12 +29,18 @@ public sealed record HotkeyChoice(int Key, bool Control, bool Alt, bool Shift, b
         + (KeyName(Key) ?? "?");
 
     /// <summary>
+    /// 選べない理由（画面に出す文）。選べるなら null。
     /// ふだんの入力を奪わないように、Ctrl か Alt を含むものに限る。
     /// Ctrl との定番の組み合わせ（全選択・コピー・貼り付け・切り取り・取り消し）は選べない。Ctrl+V は文の貼り付けにも使う。
     /// </summary>
-    public bool IsValid =>
-        (Control || Alt) && (Alt || !RightAlt) && KeyName(Key) is not null
-        && !(Control && !Alt && !Shift && (Key is 'A' or 'C' or 'V' or 'X' or 'Z'));
+    public string? Problem =>
+        !Control && !Alt ? "Ctrl か Alt を押しながら、ほかのキーを押してください"
+        : KeyName(Key) is null ? "このキーは使えません（記号のキーなどは選べません）"
+        : Control && !Alt && !Shift && Key is 'A' or 'C' or 'V' or 'X' or 'Z'
+            ? "Ctrl+A・C・V・X・Z は使えません（全選択やコピーなどの操作に使います）"
+        : null;
+
+    public bool IsValid => Problem is null && (Alt || !RightAlt);
 
     public override string ToString() =>
         $"{(Control ? 1 : 0) | (Alt ? 2 : 0) | (Shift ? 4 : 0) | (RightAlt ? 8 : 0)}:{Key}";

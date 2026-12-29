@@ -275,6 +275,13 @@ public class GpuGuardTests : IDisposable
     [InlineData("9:65")] // 右Alt の指定だけで Alt が無い
     public void 使えないショートカットキーは読まない(string text) => Assert.Null(HotkeyChoice.Parse(text));
 
+    [Theory]
+    [InlineData(0x41, false, false, "Ctrl か Alt")] // A だけ
+    [InlineData(0xBA, true, false, "このキーは使えません")] // 記号のキー
+    [InlineData(0x56, true, false, "Ctrl+A・C・V・X・Z")] // Ctrl+V
+    public void 使えないショートカットキーは理由が出る(int key, bool control, bool alt, string reason) =>
+        Assert.Contains(reason, new HotkeyChoice(key, control, alt, Shift: false).Problem);
+
     [Fact]
     public void 指示のキーは録音のキーと重ならない()
     {

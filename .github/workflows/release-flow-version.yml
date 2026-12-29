@@ -5,7 +5,6 @@ name: Release flow version
 # **本体は guchi-apps/issue-deck にあり、ここはトリガー定義だけの薄いcaller**。
 #
 # issue-deck の雛形（.github/templates/callers/release-flow-version.yml）を写したもの。
-# `version-file`・`bump-command` は `release-develop-to-main.yml` と同じ。片方を変えたら揃える。
 #
 # **次の4つはサーバーとの対応なので変えない**（issue-deckの docs/publish-flow-rollout.md「版上げのcaller」）。
 #   - ファイル名（サーバーがこの名前を develop で起動する）
