@@ -19,6 +19,7 @@ internal sealed class SettingsForm : Form
     private CancellationTokenSource? loggingIn;
     private readonly Action suspendHotkey;
     private readonly Action resumeHotkey;
+    // 欄で選んだキー。「保存」を押すまでは、使えるようになっているキーと違うことがある
     private HotkeyChoice choice;
     private HotkeyChoice editChoice;
 
@@ -143,7 +144,10 @@ internal sealed class SettingsForm : Form
     /// <summary>キーを選ぶ欄と、保存のボタン</summary>
     private FlowLayoutPanel HotkeyLine(TextBox box, Func<HotkeyChoice> selected, Func<HotkeyChoice, string?> change)
     {
-        box.Text = selected().Title;
+        // 保存できているキー。選んだだけのキーや、保存に失敗したキーは入れない
+        var saved = selected();
+        string BoxText() => selected() == saved ? saved.Title : $"{selected().Title}（未保存）";
+        box.Text = BoxText();
         var waiting = "";
         box.Enter += (_, _) =>
         {
@@ -152,18 +156,24 @@ internal sealed class SettingsForm : Form
             box.Text = "キーを押してください…";
             box.BackColor = SystemColors.Info;
             box.ForeColor = SystemColors.InfoText;
-            hotkeyNote.Text = waiting = $"キーの入力を待っています（今の指定は {selected().Title}）";
+            hotkeyNote.Text = waiting = $"キーの入力を待っています（今の指定は {saved.Title}）";
         };
         box.Leave += (_, _) =>
         {
             if (hotkeyNote.Text == waiting) hotkeyNote.Text = "";
-            box.Text = selected().Title;
+            box.Text = BoxText();
             box.ResetBackColor();
             box.ResetForeColor();
             resumeHotkey();
         };
         var save = new Button { Text = "保存", AutoSize = true };
-        save.Click += (_, _) => hotkeyNote.Text = change(selected()) ?? $"{selected().Title} を使えるようにしました";
+        save.Click += (_, _) =>
+        {
+            var error = change(selected());
+            if (error is null) saved = selected();
+            box.Text = BoxText();
+            hotkeyNote.Text = error ?? $"{saved.Title} を使えるようにしました";
+        };
         var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         line.Controls.AddRange([box, save]);
         return line;
