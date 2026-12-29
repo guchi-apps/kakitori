@@ -3,6 +3,9 @@ namespace Kakitori;
 /// <summary>準備の状況を示す丸の色</summary>
 internal enum Light { Ok, Wait, Bad }
 
+/// <summary>版の横に出す、更新の状況</summary>
+internal enum UpdateNote { None, Checking, Latest, CheckFailed, Installing, InstallFailed }
+
 /// <summary>
 /// 準備の状況・録音ボタン・できた文を出すウィンドウ。閉じてもトレイに残る。
 /// 文は画面に出すだけで、ファイルには残さない。
@@ -18,6 +21,7 @@ internal sealed class MainForm : Form
     public event Action? HotkeyRetryClicked;
     public event Action? HotkeyChangeClicked;
     public event Action? AIClicked;
+    public event Action? UpdateClicked;
 
     private readonly StatusRow model = new("認識モデル");
     private readonly StatusRow hotkey = new("ショートカットキー");
@@ -46,6 +50,9 @@ internal sealed class MainForm : Form
     private readonly Button copy = new() { Text = "コピー", AutoSize = true, Enabled = false, Anchor = AnchorStyles.Right };
     private readonly Label mode = Wrapped(SystemColors.GrayText);
     private readonly Label usage = Wrapped(SystemColors.GrayText);
+    private readonly Label version = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0) };
+    private readonly Label updateNote = new() { AutoSize = true, Margin = new Padding(0) };
+    private readonly Button update = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right, Visible = false };
 
     public MainForm(Icon icon)
     {
@@ -75,9 +82,19 @@ internal sealed class MainForm : Form
         under.Controls.Add(mode);
         under.Controls.Add(copy);
 
+        update.Click += (_, _) => UpdateClicked?.Invoke();
+        var line = new Label { AutoSize = false, Height = 1, Anchor = AnchorStyles.Left | AnchorStyles.Right, BackColor = SystemColors.ControlLight, Margin = new Padding(0, 8, 0, 8) };
+        var versionText = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(0) };
+        versionText.Controls.AddRange([version, updateNote]);
+        var footer = new TableLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, ColumnCount = 2, Margin = new Padding(0) };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(versionText);
+        footer.Controls.Add(update);
+
         var panel = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Padding = new Padding(16) };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 420));
-        panel.Controls.AddRange([model, hotkey, ai, message, record, text, under, usage]);
+        panel.Controls.AddRange([model, hotkey, ai, message, record, text, under, usage, line, footer]);
         Controls.Add(panel);
         message.Visible = false;
         ResumeLayout(false);
@@ -124,6 +141,39 @@ internal sealed class MainForm : Form
     public void ShowMode(string title) => mode.Text = $"整え方: {title}（トレイのメニューで変更）";
 
     public void ShowUsage(string value) => usage.Text = value;
+
+    public void ShowVersion(Version current) => version.Text = $"バージョン {current}";
+
+    /// <summary>インストーラーで入れたときだけ呼ぶ。呼ぶまで更新ボタンは出さない。available は取得まで済んだ新しい版</summary>
+    public void ShowUpdate(UpdateNote note, Version? available)
+    {
+        var busy = note is UpdateNote.Checking or UpdateNote.Installing;
+        var ready = available is not null && !busy;
+        var failed = note is UpdateNote.CheckFailed or UpdateNote.InstallFailed;
+        var value = note switch
+        {
+            UpdateNote.Checking => "確認しています",
+            UpdateNote.Installing => "更新しています",
+            UpdateNote.InstallFailed => "更新できませんでした",
+            _ when ready => $"{available} があります",
+            UpdateNote.Latest => "最新です",
+            UpdateNote.CheckFailed => "確認できませんでした",
+            _ => null,
+        };
+        updateNote.Text = value is null ? "" : $"・{value}";
+        updateNote.ForeColor = failed ? Color.FromArgb(0xB3, 0x24, 0x2F) : ready ? SystemColors.ControlText : SystemColors.GrayText;
+        update.Text = ready ? "更新する" : "更新を確認";
+        update.Enabled = !busy;
+        update.FlatStyle = ready ? FlatStyle.Flat : FlatStyle.Standard;
+        update.FlatAppearance.BorderSize = 0;
+        if (ready) update.BackColor = Yamabuki;
+        else
+        {
+            update.ResetBackColor();
+            update.UseVisualStyleBackColor = true;
+        }
+        update.Visible = true;
+    }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {

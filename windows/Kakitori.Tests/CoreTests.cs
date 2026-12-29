@@ -186,6 +186,30 @@ public class CoreTests
         }
     }
 
+    [Fact]
+    public void 更新の記録を使えなくても例外にせず_その版は自動で入れ直さない()
+    {
+        var directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var (old, next) = (new Version(0, 20, 0), new Version(0, 21, 0));
+            var record = new UpdateRecord(directory);
+            record.Begin(next);
+            using (File.Open(Path.Combine(directory, "pending.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Equal(UpdateOutcome.None, record.Finish(old));
+                Assert.True(record.HasFailed(next));
+            }
+            // 読めるようになれば、次の起動で結果が分かる
+            Assert.True(record.HasFailed(next));
+            Assert.Equal(UpdateOutcome.Failed, record.Finish(old));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

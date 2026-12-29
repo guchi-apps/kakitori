@@ -37,10 +37,11 @@ internal static class Installation
     }
 
     /// <summary>画面を出さずに入れ替える。うまく進むと、途中でインストーラーがこのアプリを終わらせ、入れ替えた後に起動し直す</summary>
-    public static Process Update(string setup) => Process.Start(new ProcessStartInfo(setup)
+    /// <param name="showWindow">起動し直すときに、ウィンドウも開く</param>
+    public static Process Update(string setup, bool showWindow) => Process.Start(new ProcessStartInfo(setup)
     {
         UseShellExecute = false,
-        ArgumentList = { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" },
+        ArgumentList = { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", showWindow ? "/RELAUNCH=2" : "/RELAUNCH=1" },
     })!;
 
     /// <summary>キーボードとマウスに触っていない時間</summary>
