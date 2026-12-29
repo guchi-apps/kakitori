@@ -29,6 +29,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Hotkey hotkey = new();
     private readonly Hotkey editHotkey = new();
     private HotkeyChoice choice = Settings.Hotkey;
+    private HotkeyChoice editChoice = Settings.EditHotkey;
     /// <summary>設定でキーを選ぶ間は、登録を外している</summary>
     private bool hotkeySuspended;
     private readonly MainForm main;
@@ -125,13 +126,9 @@ internal sealed class TrayApp : ApplicationContext
         RegisterHotkey();
         ShowMain();
         var notice = !hotkey.IsRegistered ? $"{choice.Title} を登録できません。ほかのアプリが使っています"
-            : !editHotkey.IsRegistered ? $"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています"
+            : !editHotkey.IsRegistered ? $"{editChoice.Title} を登録できないため、声で指示できません。ほかのアプリが使っています"
             : crashed ? "前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます"
             : null;
-        // 1回しか知らせないので、ほかの通知があっても一緒に出す
-        if (Settings.ResetTakenHotkey())
-            notice = $"{HotkeyChoice.Edit.Title} は声の指示に使うため、録音のキーを {HotkeyChoice.Default.Title} に戻しました。「設定…」で変えられます"
-                     + (notice is null ? "" : $"\n{notice}");
         if (notice is not null) Notify(notice);
         _ = PrepareModelAsync();
     }
@@ -147,7 +144,7 @@ internal sealed class TrayApp : ApplicationContext
     private void RegisterHotkey()
     {
         hotkey.Register(choice);
-        editHotkey.Register(HotkeyChoice.Edit);
+        editHotkey.Register(editChoice);
         ShowHotkeyState();
     }
 
@@ -168,15 +165,36 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>登録できたときだけ保存する。できないときは前のキーに戻して、理由を返す</summary>
     private string? ChangeHotkey(HotkeyChoice next)
     {
+        if (next.Overlaps(editChoice))
+            return $"{next.Title} は、選んだ文への声の指示（{editChoice.Title}）と重なるため、登録できません";
         hotkeySuspended = false;
         if (!hotkey.Register(next))
         {
             RegisterHotkey();
             return $"{next.Title} はほかのアプリが使っているため、登録できません";
         }
-        editHotkey.Register(HotkeyChoice.Edit);
+        editHotkey.Register(editChoice);
         choice = next;
         Settings.Hotkey = next;
+        // 録音のキーを変えても、次の起動で指示のキーが変わらないように残す
+        Settings.EditHotkey = editChoice;
+        ShowHotkeyState();
+        return null;
+    }
+
+    /// <summary>ChangeHotkey の指示のキー版</summary>
+    private string? ChangeEditHotkey(HotkeyChoice next)
+    {
+        if (next.Overlaps(choice)) return $"{next.Title} は、話すキー（{choice.Title}）と重なるため、登録できません";
+        hotkeySuspended = false;
+        if (!editHotkey.Register(next))
+        {
+            RegisterHotkey();
+            return $"{next.Title} はほかのアプリが使っているため、登録できません";
+        }
+        hotkey.Register(choice);
+        editChoice = next;
+        Settings.EditHotkey = next;
         ShowHotkeyState();
         return null;
     }
@@ -185,11 +203,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (hotkey.IsRegistered && editHotkey.IsRegistered) main.ShowHotkey(Light.Ok, choice.Title, canRetry: false);
         else if (hotkey.IsRegistered)
-            main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {HotkeyChoice.Edit.Title} は、ほかのアプリが使っています）", canRetry: true);
+            main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {editChoice.Title} は、ほかのアプリが使っています）", canRetry: true);
         else main.ShowHotkey(Light.Bad, $"{choice.Title} はほかのアプリが使っています", canRetry: true);
         tray.Text = TrayText;
         var instruction = editHotkey.IsRegistered
-            ? $"文を選んで {HotkeyChoice.Edit.Title} を押すと、声で直す・質問することができます。" : "";
+            ? $"文を選んで {editChoice.Title} を押すと、声で直す・質問することができます。" : "";
         main.ShowUsage(hotkey.IsRegistered
             ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。{instruction}閉じてもタスクトレイに残ります。"
             : "使い方: ショートカットキーが使えないあいだは、上のボタンで録音して「コピー」で貼り付けてください。閉じてもタスクトレイに残ります。");
@@ -269,7 +287,7 @@ internal sealed class TrayApp : ApplicationContext
             if (string.IsNullOrWhiteSpace(text) || TextPolisher.CountCharacters(text) > TextPolisher.EditLimit)
             {
                 Notify(string.IsNullOrWhiteSpace(text)
-                    ? $"文を選んでから {HotkeyChoice.Edit.Title} を押してください"
+                    ? $"文を選んでから {editChoice.Title} を押してください"
                     : $"選んだ文が長すぎます（{TextPolisher.EditLimit:N0}文字まで）");
                 Reset();
                 return;
@@ -606,7 +624,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (settings is null or { IsDisposed: true })
         {
-            settings = new SettingsForm(choice, SuspendHotkey, ResumeHotkey, ChangeHotkey);
+            settings = new SettingsForm(choice, editChoice, SuspendHotkey, ResumeHotkey, ChangeHotkey, ChangeEditHotkey);
             settings.AIChanged += ShowAIState;
         }
         settings.Show();

@@ -65,12 +65,18 @@ internal static class Settings
         }
     }
 
-    /// <summary>保存したキーが指示のキーと重なっていたら、標準のキーを保存し直して true を返す（知らせるのは1回だけ）</summary>
-    public static bool ResetTakenHotkey()
+    private static string EditHotkeyPath => Path.Combine(Roaming, "edit-hotkey.txt");
+
+    /// <summary>選んだ文への指示のキー。録音のキーと重ならないものを返すので、Hotkey より後に読む</summary>
+    public static HotkeyChoice EditHotkey
     {
-        if (!File.Exists(HotkeyPath) || !HotkeyChoice.IsTaken(File.ReadAllText(HotkeyPath))) return false;
-        Hotkey = HotkeyChoice.Default;
-        return true;
+        get => HotkeyChoice.ForEdit(Hotkey,
+            File.Exists(EditHotkeyPath) ? HotkeyChoice.Parse(File.ReadAllText(EditHotkeyPath)) : null);
+        set
+        {
+            Directory.CreateDirectory(Roaming);
+            File.WriteAllText(EditHotkeyPath, value.ToString());
+        }
     }
 
     public static string? ApiKey
