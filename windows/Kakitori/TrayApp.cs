@@ -68,7 +68,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>取得も照合も済んだ新しい版</summary>
     private (Version Version, string Setup)? readyUpdate;
 
-    /// <param name="background">更新の後の起動。ウィンドウを開かない</param>
+    /// <param name="background">更新の後の起動で、ウィンドウを開かない（ウィンドウから更新したときは開く）</param>
     public TrayApp(bool background)
     {
         var menu = new ContextMenuStrip();
@@ -111,7 +111,7 @@ internal sealed class TrayApp : ApplicationContext
         if (Installation.IsInstalled)
         {
             updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
-            updateItem.Click += (_, _) => _ = UpdateNowAsync();
+            updateItem.Click += (_, _) => _ = UpdateNowAsync(fromWindow: false);
             menu.Items.Add(updateItem);
             var auto = new ToolStripMenuItem("自動で更新する") { CheckOnClick = true, Checked = Settings.AutoUpdate };
             auto.CheckedChanged += (_, _) => Settings.AutoUpdate = auto.Checked;
@@ -136,6 +136,12 @@ internal sealed class TrayApp : ApplicationContext
             if (!(hotkey.IsRegistered && editHotkey.IsRegistered) && !hotkeySuspended) RegisterHotkey();
         };
         main.ShowMode(mode.Title());
+        main.ShowVersion(Installation.Version);
+        if (Installation.IsInstalled)
+        {
+            main.UpdateClicked += () => _ = UpdateNowAsync(fromWindow: true);
+            ShowUpdateState(UpdateNote.None);
+        }
         main.ShowModel(Light.Wait, "準備しています");
         ShowAIState();
 
@@ -661,25 +667,30 @@ internal sealed class TrayApp : ApplicationContext
         }
         if (readyUpdate is not { } ready || Settings.Updates.HasFailed(ready.Version)) return;
         if (UpdateBlocker() is not null || Installation.UserIdle < UpdateIdle) return;
-        await InstallUpdateAsync(ready.Version, ready.Setup);
+        await InstallUpdateAsync(ready.Version, ready.Setup, showWindow: false);
     }
 
-    private async Task UpdateNowAsync()
+    /// <param name="fromWindow">ウィンドウのボタンから。版の横に出す状況は通知せず、入れ替えた後にウィンドウを開き直す</param>
+    private async Task UpdateNowAsync(bool fromWindow)
     {
         if (checkingUpdate) return;
         try
         {
-            Notify("新しい版を確認しています");
+            if (!fromWindow) Notify("新しい版を確認しています");
             await FindUpdateAsync(skipFailed: false);
         }
         catch (Exception e)
         {
+            ShowUpdateState(UpdateNote.CheckFailed);
             Notify($"新しい版を確認できませんでした（{e.Message}）");
             return;
         }
-        if (readyUpdate is not { } ready) Notify($"v{Installation.Version} が最新です");
+        if (readyUpdate is not { } ready)
+        {
+            if (!fromWindow) Notify($"v{Installation.Version} が最新です");
+        }
         else if (UpdateBlocker() is { } blocker) Notify($"{blocker}から、もう一度選んでください");
-        else await InstallUpdateAsync(ready.Version, ready.Setup);
+        else await InstallUpdateAsync(ready.Version, ready.Setup, showWindow: fromWindow);
     }
 
     /// <summary>今は入れ替えられない理由。入れ替えられるときは null</summary>
@@ -698,11 +709,14 @@ internal sealed class TrayApp : ApplicationContext
         checkingUpdate = true;
         updateItem.Enabled = false;
         nextUpdateCheck = DateTimeOffset.Now + UpdateInterval;
+        ShowUpdateState(UpdateNote.Checking);
+        var note = UpdateNote.None;
         try
         {
             // 途中で通信が止まったまま、次の確認ができなくなるのを防ぐ
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             var update = await AppUpdate.FindAsync(downloadClient, Installation.Version, limit.Token);
+            if (update is null) note = UpdateNote.Latest;
             if (update is null || skipFailed && Settings.Updates.HasFailed(update.Version)) return;
             var setup = await Task.Run(() => update.DownloadAsync(downloadClient, Settings.UpdateDirectory, limit.Token));
             readyUpdate = (update.Version, setup);
@@ -712,19 +726,23 @@ internal sealed class TrayApp : ApplicationContext
         {
             checkingUpdate = false;
             updateItem.Enabled = true;
+            ShowUpdateState(note);
         }
     }
 
-    private async Task InstallUpdateAsync(Version version, string setup)
+    private void ShowUpdateState(UpdateNote note) => main.ShowUpdate(note, readyUpdate?.Version);
+
+    private async Task InstallUpdateAsync(Version version, string setup, bool showWindow)
     {
         // 入れ替える間に、録音を始めさせない
         state = State.Working;
         main.ShowRecordButton("更新しています…", recording: false, enabled: false);
+        ShowUpdateState(UpdateNote.Installing);
         string reason;
         try
         {
             Settings.Updates.Begin(version);
-            using var installer = Installation.Update(setup);
+            using var installer = Installation.Update(setup, showWindow);
             // うまく進めば、待つ間にインストーラーがこのアプリを終わらせる
             await installer.WaitForExitAsync();
             reason = $"番号 {installer.ExitCode}";
@@ -738,6 +756,7 @@ internal sealed class TrayApp : ApplicationContext
         readyUpdate = null;
         updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
         Reset();
+        ShowUpdateState(UpdateNote.InstallFailed);
         Notify($"v{version} に更新できませんでした（{reason}）");
     }
 
