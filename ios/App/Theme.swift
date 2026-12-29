@@ -25,7 +25,6 @@ enum Theme {
     static let chatGPT = dynamic(light: 0x1F7F73, dark: 0x3DB3A3)
     static let onChatGPT = dynamic(light: 0xFFFFFF, dark: 0x17140C)
     static let chatGPTText = dynamic(light: 0x1F6F65, dark: 0x6FD0C2)
-    static let chatGPTFilled = dynamic(light: 0xE3F4F1, dark: 0x14302C)
 
     /// カードの角の丸み
     static let radius: CGFloat = 22
@@ -104,8 +103,6 @@ extension AIProvider {
     var onColor: Color { self == .claude ? Theme.onAccent : Theme.onChatGPT }
     /// 地の上で読める濃さの文字
     var textColor: Color { self == .claude ? Theme.tint : Theme.chatGPTText }
-    /// 選んでいるカードの面
-    var filled: Color { self == .claude ? Theme.filled : Theme.chatGPTFilled }
 }
 
 // MARK: - ヘッダー

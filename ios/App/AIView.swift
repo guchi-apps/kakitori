@@ -4,7 +4,6 @@ import SwiftUI
 /// 整形に使っている AI のモデルと、使用量・利用料の目安。記録はキーボードが書く（`AIUsage`）
 struct AIView: View {
     @Environment(AppState.self) private var state
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         @Bindable var state = state
@@ -19,21 +18,18 @@ struct AIView: View {
                            dot: state.polishEnabled && !isMissing, dotColor: state.aiProvider.color)
             }
         } content: {
-            Text("\(month)の利用料（目安）")
-                .font(Theme.font(.subheadline))
-                .foregroundStyle(Theme.subtext)
-                .padding(.horizontal, 4)
-
-            // 文字を大きくしているときは、2枚を縦に積む
-            let tiles = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-            tiles {
-                CostTile(source: .claude, title: "Claude API", cost: claude.cost,
-                         note: "API の請求の目安", isSelected: state.aiProvider == .claude)
-                CostTile(source: .chatGPT, title: "ChatGPT", cost: chatGPT.cost,
-                         note: "従量課金だった場合。請求はありません", isSelected: state.aiProvider == .chatGPT)
+            VStack(alignment: .leading, spacing: 2) {
+                // ChatGPT はプランの枠で請求が出ないので、換算が混じることを見出しで断る
+                Text(chatGPT.used.total > 0 ? "\(month)の利用料（目安・ChatGPT は従量換算）" : "\(month)の利用料（目安）")
+                    .font(Theme.font(.subheadline))
+                    .foregroundStyle(Theme.subtext)
+                Text(Self.dollars(claude.cost + chatGPT.cost))
+                    .font(Theme.font(44, .heavy, relativeTo: .largeTitle))
+                    .foregroundStyle(Theme.ink)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .combine)
 
             if isMissing, state.aiProvider == .claude {
                 VStack(alignment: .leading, spacing: 10) {
@@ -269,53 +265,6 @@ private struct ChatGPTAccountRows: View {
             isWorking = false
             state.refreshStatus()
         }
-    }
-}
-
-// MARK: - 今月の利用料
-
-/// 提供元1つ分の今月の利用料。選んでいる方を提供元の色で囲む
-private struct CostTile: View {
-    let source: AIProvider
-    let title: String
-    let cost: Double
-    let note: String
-    let isSelected: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Circle().fill(source.color).frame(width: 8, height: 8)
-                Text(title).font(Theme.font(.footnote, .bold))
-                if isSelected {
-                    Text("使用中")
-                        .font(Theme.font(.caption2, .bold))
-                        .foregroundStyle(source.onColor)
-                        .padding(.horizontal, 6)
-                        .background(source.color, in: .capsule)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .foregroundStyle(Theme.ink)
-            Text(AIView.dollars(cost))
-                .font(Theme.font(32, .heavy, relativeTo: .largeTitle))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .foregroundStyle(isSelected ? Theme.ink : Theme.subtext)
-            Text(note)
-                .font(Theme.font(.caption2))
-                .foregroundStyle(Theme.subtext)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(isSelected ? source.filled : Theme.card, in: .rect(cornerRadius: Theme.radius))
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(source.color, lineWidth: 2)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
