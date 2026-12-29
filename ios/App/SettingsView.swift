@@ -152,6 +152,9 @@ struct SettingsView: View {
 struct CapsulePicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
+    /// 選んでいる項目の面と文字の色
+    var fill: (Value) -> Color = { _ in Theme.accent }
+    var onFill: (Value) -> Color = { _ in Theme.onAccent }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -168,9 +171,9 @@ struct CapsulePicker<Value: Hashable>: View {
         } label: {
             Text(title)
                 .font(Theme.font(.subheadline, selected ? .bold : .regular))
-                .foregroundStyle(selected ? Theme.onAccent : Theme.ink)
+                .foregroundStyle(selected ? onFill(value) : Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(selected ? Theme.accent : .clear, in: .capsule)
+                .background(selected ? fill(value) : .clear, in: .capsule)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)

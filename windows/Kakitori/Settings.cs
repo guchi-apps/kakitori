@@ -17,6 +17,8 @@ internal static class Settings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "kakitori");
 
     public static readonly string ModelDirectory = Path.Combine(Local, "models");
+    public static readonly string UpdateDirectory = Path.Combine(Local, "updates");
+    public static readonly UpdateRecord Updates = new(UpdateDirectory);
     public static readonly GpuGuard Gpu = new(Local);
     public static readonly TimingLog Timings = new(Path.Combine(Local, "timings.txt"));
 
@@ -65,6 +67,20 @@ internal static class Settings
         }
     }
 
+    private static string EditHotkeyPath => Path.Combine(Roaming, "edit-hotkey.txt");
+
+    /// <summary>選んだ文への指示のキー。録音のキーと重ならないものを返すので、Hotkey より後に読む</summary>
+    public static HotkeyChoice EditHotkey
+    {
+        get => HotkeyChoice.ForEdit(Hotkey,
+            File.Exists(EditHotkeyPath) ? HotkeyChoice.Parse(File.ReadAllText(EditHotkeyPath)) : null);
+        set
+        {
+            Directory.CreateDirectory(Roaming);
+            File.WriteAllText(EditHotkeyPath, value.ToString());
+        }
+    }
+
     public static string? ApiKey
     {
         get
@@ -92,22 +108,28 @@ internal static class Settings
         }
     }
 
-    private static string NoPreviewPath => Path.Combine(Local, "no-live-preview");
-
     /// <summary>話しながら文字を表示するか。PC の速さで決めるので、同期されない場所に置く</summary>
     public static bool LivePreview
     {
-        get => !File.Exists(NoPreviewPath);
-        set
-        {
-            if (value)
-            {
-                if (File.Exists(NoPreviewPath)) File.Delete(NoPreviewPath);
-                return;
-            }
-            Directory.CreateDirectory(Local);
-            File.WriteAllText(NoPreviewPath, "");
-        }
+        get => !IsMarked("no-live-preview");
+        set => Mark("no-live-preview", !value);
+    }
+
+    /// <summary>新しい版を自動で入れるか</summary>
+    public static bool AutoUpdate
+    {
+        get => !IsMarked("no-auto-update");
+        set => Mark("no-auto-update", !value);
+    }
+
+    private static bool IsMarked(string name) => File.Exists(Path.Combine(Local, name));
+
+    private static void Mark(string name, bool on)
+    {
+        Directory.CreateDirectory(Local);
+        var path = Path.Combine(Local, name);
+        if (on) File.WriteAllText(path, "");
+        else File.Delete(path);
     }
 
     public static PolishMode Mode

@@ -242,6 +242,15 @@ public class AITests : IDisposable
         Assert.False(account.IsLoggedIn);
     }
 
+    [Fact]
+    public async Task ブラウザを開けなくても_認可の_URL_はエラーの文に出ない()
+    {
+        var account = Account(new Server(_ => (HttpStatusCode.OK, "")));
+        var login = new ChatGPTLogin(account, url => throw new InvalidOperationException(url), FreePort());
+        var error = await Assert.ThrowsAsync<ChatGPTLoginException>(() => login.RunAsync(CancellationToken.None));
+        Assert.DoesNotContain("http", error.ToString());
+    }
+
     private static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);

@@ -60,6 +60,9 @@ const
   EVENT_MODIFY_STATE = $0002;
   StillRunning = 'kakitori を終了できませんでした。タスクトレイのアイコンを右クリックして「終了」を選んでから、もう一度実行してください。';
 
+var
+  AppExe: String;
+
 function OpenEvent(Access: DWORD; Inherit: BOOL; Name: String): THandle;
   external 'OpenEventW@kernel32.dll stdcall';
 function SetEvent(Handle: THandle): BOOL;
@@ -100,7 +103,19 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  AppExe := ExpandConstant('{app}\kakitori.exe');
   if StopRunning then Result := '' else Result := StillRunning;
+end;
+
+{ アプリからの自動更新（Installation.cs）では、最後に起動し直す。
+  Run セクションは失敗すると動かないので、入れ替えられずに前の版が残ったときも起動できるように、ここで行う }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if (AppExe = '') or (ExpandConstant('{param:RELAUNCH|0}') <> '1') then Exit;
+  if CheckForMutexes('{#RunningMutex}') or not FileExists(AppExe) then Exit;
+  Exec(AppExe, '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 function InitializeUninstall: Boolean;
@@ -116,7 +131,7 @@ begin
   RegDeleteValue(HKCU, '{#RunKey}', 'kakitori');
   { 画面を出さないアンインストールでは聞かずに残す }
   if UninstallSilent then Exit;
-  if MsgBox('設定・API キー・履歴・単語帳・認識モデル（約574MB）も消しますか？' + #13#10 +
+  if MsgBox('設定・API キー・ChatGPT のログイン情報・履歴・単語帳・認識モデル（約574MB）も消しますか？' + #13#10 +
             '「いいえ」を選ぶと残り、入れ直したときにそのまま使えます。',
             mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin

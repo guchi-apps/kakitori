@@ -15,6 +15,9 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>止め忘れたときに録音を終える長さ</summary>
     private static readonly TimeSpan MaximumRecording = TimeSpan.FromMinutes(5);
     private const string AppName = "kakitori";
+    private static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(6);
+    /// <summary>自動で更新するまでに、PC に触っていない長さ。起動し直すと「直前の文をコピー」の文も消える</summary>
+    private static readonly TimeSpan UpdateIdle = TimeSpan.FromMinutes(10);
 
     /// <summary>声で指示する文と、それを選んでいた画面</summary>
     private sealed record Selection(string Text, IntPtr Window);
@@ -29,6 +32,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Hotkey hotkey = new();
     private readonly Hotkey editHotkey = new();
     private HotkeyChoice choice = Settings.Hotkey;
+    private HotkeyChoice editChoice = Settings.EditHotkey;
     /// <summary>設定でキーを選ぶ間は、登録を外している</summary>
     private bool hotkeySuspended;
     private readonly MainForm main;
@@ -57,8 +61,15 @@ internal sealed class TrayApp : ApplicationContext
     private Task preview = Task.CompletedTask;
     private HistoryForm? history;
     private DictionaryForm? dictionary;
+    private readonly System.Windows.Forms.Timer updateTimer = new() { Interval = 60_000 };
+    private readonly ToolStripMenuItem updateItem = new();
+    private bool checkingUpdate;
+    private DateTimeOffset nextUpdateCheck = DateTimeOffset.MinValue;
+    /// <summary>取得も照合も済んだ新しい版</summary>
+    private (Version Version, string Setup)? readyUpdate;
 
-    public TrayApp()
+    /// <param name="background">更新の後の起動。ウィンドウを開かない</param>
+    public TrayApp(bool background)
     {
         var menu = new ContextMenuStrip();
         var modes = Enum.GetValues<PolishMode>()
@@ -97,6 +108,18 @@ internal sealed class TrayApp : ApplicationContext
         };
         menu.Items.Add(useGpu);
         menu.Items.Add(new ToolStripSeparator());
+        if (Installation.IsInstalled)
+        {
+            updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
+            updateItem.Click += (_, _) => _ = UpdateNowAsync();
+            menu.Items.Add(updateItem);
+            var auto = new ToolStripMenuItem("自動で更新する") { CheckOnClick = true, Checked = Settings.AutoUpdate };
+            auto.CheckedChanged += (_, _) => Settings.AutoUpdate = auto.Checked;
+            menu.Items.Add(auto);
+            menu.Items.Add(new ToolStripSeparator());
+            updateTimer.Tick += (_, _) => _ = AutoUpdateAsync();
+            updateTimer.Start();
+        }
         menu.Items.Add("設定…", null, (_, _) => ShowSettings());
         menu.Items.Add("終了", null, (_, _) => ExitThread());
 
@@ -123,10 +146,20 @@ internal sealed class TrayApp : ApplicationContext
         limit.Tick += (_, _) => Toggle();
         meter.Tick += (_, _) => ShowRecording();
         RegisterHotkey();
-        ShowMain();
-        if (!hotkey.IsRegistered) Notify($"{choice.Title} を登録できません。ほかのアプリが使っています");
-        else if (!editHotkey.IsRegistered) Notify($"{HotkeyChoice.Edit.Title} を登録できないため、声で指示できません。ほかのアプリが使っています");
-        else if (crashed) Notify("前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます");
+        if (!background) ShowMain();
+        var notice = !hotkey.IsRegistered ? $"{choice.Title} を登録できません。ほかのアプリが使っています"
+            : !editHotkey.IsRegistered ? $"{editChoice.Title} を登録できないため、声で指示できません。ほかのアプリが使っています"
+            : crashed ? "前回 GPU を使っている途中で終了したため、CPU で文字起こしします。トレイのメニューで GPU に戻せます"
+            : null;
+        // 1回しか知らせないので、ほかの通知があっても一緒に出す
+        var updated = Settings.Updates.Finish(Installation.Version) switch
+        {
+            UpdateOutcome.Updated => $"v{Installation.Version} に更新しました",
+            UpdateOutcome.Failed => "更新できませんでした。トレイのメニューの「更新を確認する」でやり直せます",
+            _ => null,
+        };
+        if (updated is not null) notice = updated + (notice is null ? "" : $"\n{notice}");
+        if (notice is not null) Notify(notice);
         _ = PrepareModelAsync();
     }
 
@@ -141,7 +174,7 @@ internal sealed class TrayApp : ApplicationContext
     private void RegisterHotkey()
     {
         hotkey.Register(choice);
-        editHotkey.Register(HotkeyChoice.Edit);
+        editHotkey.Register(editChoice);
         ShowHotkeyState();
     }
 
@@ -162,15 +195,36 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>登録できたときだけ保存する。できないときは前のキーに戻して、理由を返す</summary>
     private string? ChangeHotkey(HotkeyChoice next)
     {
+        if (next.Overlaps(editChoice))
+            return $"{next.Title} は、選んだ文への声の指示（{editChoice.Title}）と重なるため、登録できません";
         hotkeySuspended = false;
         if (!hotkey.Register(next))
         {
             RegisterHotkey();
             return $"{next.Title} はほかのアプリが使っているため、登録できません";
         }
-        editHotkey.Register(HotkeyChoice.Edit);
+        editHotkey.Register(editChoice);
         choice = next;
         Settings.Hotkey = next;
+        // 録音のキーを変えても、次の起動で指示のキーが変わらないように残す
+        Settings.EditHotkey = editChoice;
+        ShowHotkeyState();
+        return null;
+    }
+
+    /// <summary>ChangeHotkey の指示のキー版</summary>
+    private string? ChangeEditHotkey(HotkeyChoice next)
+    {
+        if (next.Overlaps(choice)) return $"{next.Title} は、話すキー（{choice.Title}）と重なるため、登録できません";
+        hotkeySuspended = false;
+        if (!editHotkey.Register(next))
+        {
+            RegisterHotkey();
+            return $"{next.Title} はほかのアプリが使っているため、登録できません";
+        }
+        hotkey.Register(choice);
+        editChoice = next;
+        Settings.EditHotkey = next;
         ShowHotkeyState();
         return null;
     }
@@ -179,11 +233,13 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (hotkey.IsRegistered && editHotkey.IsRegistered) main.ShowHotkey(Light.Ok, choice.Title, canRetry: false);
         else if (hotkey.IsRegistered)
-            main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {HotkeyChoice.Edit.Title} は、ほかのアプリが使っています）", canRetry: true);
+            main.ShowHotkey(Light.Wait, $"{choice.Title}（声の指示の {editChoice.Title} は、ほかのアプリが使っています）", canRetry: true);
         else main.ShowHotkey(Light.Bad, $"{choice.Title} はほかのアプリが使っています", canRetry: true);
         tray.Text = TrayText;
+        var instruction = editHotkey.IsRegistered
+            ? $"文を選んで {editChoice.Title} を押すと、声で直す・質問することができます。" : "";
         main.ShowUsage(hotkey.IsRegistered
-            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。文を選んで {HotkeyChoice.Edit.Title} を押すと、声で直す・質問することができます。閉じてもタスクトレイに残ります。"
+            ? $"使い方: 文字を入れたい場所にカーソルを置き、{choice.Title} を押して話し、もう一度押すと文が入ります。{instruction}閉じてもタスクトレイに残ります。"
             : "使い方: ショートカットキーが使えないあいだは、上のボタンで録音して「コピー」で貼り付けてください。閉じてもタスクトレイに残ります。");
     }
 
@@ -261,7 +317,7 @@ internal sealed class TrayApp : ApplicationContext
             if (string.IsNullOrWhiteSpace(text) || TextPolisher.CountCharacters(text) > TextPolisher.EditLimit)
             {
                 Notify(string.IsNullOrWhiteSpace(text)
-                    ? $"文を選んでから {HotkeyChoice.Edit.Title} を押してください"
+                    ? $"文を選んでから {editChoice.Title} を押してください"
                     : $"選んだ文が長すぎます（{TextPolisher.EditLimit:N0}文字まで）");
                 Reset();
                 return;
@@ -588,6 +644,102 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    /// <summary>1分ごとに呼ぶ。新しい版を取得しておき、PC を使っていないときに入れ替える</summary>
+    private async Task AutoUpdateAsync()
+    {
+        if (!Settings.AutoUpdate || checkingUpdate) return;
+        if (DateTimeOffset.Now >= nextUpdateCheck)
+        {
+            try
+            {
+                await FindUpdateAsync(skipFailed: true);
+            }
+            catch (Exception)
+            {
+                // 通信できないときなど。次の確認でやり直すので知らせない
+            }
+        }
+        if (readyUpdate is not { } ready || Settings.Updates.HasFailed(ready.Version)) return;
+        // 認識モデルの取得を途中で止めると、初めからやり直しになる
+        if (state != State.Idle || modelTask is { IsCompleted: false } || Installation.UserIdle < UpdateIdle) return;
+        // 設定や単語帳の、書きかけの内容を失わせない
+        if (Application.OpenForms.Cast<Form>().Any(form => form != main && form.Visible)) return;
+        await InstallUpdateAsync(ready.Version, ready.Setup);
+    }
+
+    private async Task UpdateNowAsync()
+    {
+        if (checkingUpdate) return;
+        try
+        {
+            Notify("新しい版を確認しています");
+            await FindUpdateAsync(skipFailed: false);
+        }
+        catch (Exception e)
+        {
+            Notify($"新しい版を確認できませんでした（{e.Message}）");
+            return;
+        }
+        if (readyUpdate is not { } ready) Notify($"v{Installation.Version} が最新です");
+        else if (state != State.Idle) Notify("録音や処理が終わってから、もう一度選んでください");
+        else await InstallUpdateAsync(ready.Version, ready.Setup);
+    }
+
+    private async Task FindUpdateAsync(bool skipFailed)
+    {
+        checkingUpdate = true;
+        updateItem.Enabled = false;
+        nextUpdateCheck = DateTimeOffset.Now + UpdateInterval;
+        try
+        {
+            // 途中で通信が止まったまま、次の確認ができなくなるのを防ぐ
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            var update = await AppUpdate.FindAsync(downloadClient, Installation.Version, limit.Token);
+            if (update is null || skipFailed && Settings.Updates.HasFailed(update.Version)) return;
+            var setup = await Task.Run(() => update.DownloadAsync(downloadClient, Settings.UpdateDirectory, limit.Token));
+            readyUpdate = (update.Version, setup);
+            updateItem.Text = $"v{update.Version} に更新する（今は v{Installation.Version}）";
+        }
+        finally
+        {
+            checkingUpdate = false;
+            updateItem.Enabled = true;
+        }
+    }
+
+    private async Task InstallUpdateAsync(Version version, string setup)
+    {
+        // 入れ替える間に、録音を始めさせない
+        state = State.Working;
+        main.ShowRecordButton("更新しています…", recording: false, enabled: false);
+        string reason;
+        try
+        {
+            Settings.Updates.Begin(version);
+            using var installer = Installation.Update(setup);
+            // うまく進めば、待つ間にインストーラーがこのアプリを終わらせる
+            await installer.WaitForExitAsync();
+            reason = $"番号 {installer.ExitCode}";
+        }
+        catch (Exception e)
+        {
+            reason = e.Message;
+        }
+        try
+        {
+            Settings.Updates.Finish(Installation.Version);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // 記録できなくても、録音はできるように戻す
+        }
+        // 記録できなかったときも、すぐには繰り返さない
+        readyUpdate = null;
+        updateItem.Text = $"更新を確認する（今は v{Installation.Version}）";
+        Reset();
+        Notify($"v{version} に更新できませんでした（{reason}）");
+    }
+
     private void Notify(string message)
     {
         main.ShowMessage(message);
@@ -598,7 +750,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (settings is null or { IsDisposed: true })
         {
-            settings = new SettingsForm(choice, SuspendHotkey, ResumeHotkey, ChangeHotkey);
+            settings = new SettingsForm(choice, editChoice, SuspendHotkey, ResumeHotkey, ChangeHotkey, ChangeEditHotkey);
             settings.AIChanged += ShowAIState;
         }
         settings.Show();
@@ -629,6 +781,7 @@ internal sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         meter.Stop();
+        updateTimer.Stop();
         tray.Visible = false;
         tray.Dispose();
         hotkey.Dispose();

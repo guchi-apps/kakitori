@@ -11,11 +11,29 @@ struct DayPoint: Identifiable {
     var id: Date { date }
 }
 
+/// 1つの提供元の使用量と利用料の目安（ドル）。ChatGPT の金額は従量課金だった場合の換算
+struct AIUsageSummary {
+    var used = AITokens()
+    var inputCost = 0.0
+    var outputCost = 0.0
+    var cost: Double { inputCost + outputCost }
+
+    /// モデルごとの使用量に単価を掛けて、`source` の分を足す
+    init(_ models: [String: AITokens], of source: AIProvider) {
+        for model in AIModel.all where model.source == source {
+            guard let tokens = models[model.id] else { continue }
+            used = used + tokens
+            inputCost += model.inputCost(of: tokens)
+            outputCost += model.outputCost(of: tokens)
+        }
+    }
+}
+
 struct AIDayPoint: Identifiable {
     let date: Date
-    let tokens: Int
-    /// 利用料の目安（ドル）
-    let cost: Double
+    let claude: AIUsageSummary
+    let chatGPT: AIUsageSummary
+    var tokens: Int { claude.used.total + chatGPT.used.total }
     var id: Date { date }
 }
 
@@ -304,36 +322,16 @@ final class AppState {
         refreshUsageStatus()
     }
 
-    var aiTokensThisMonth: AITokens {
-        aiThisMonth.values.reduce(AITokens(), +)
-    }
-
-    /// 今月の利用料の目安（ドル）
-    var aiCostThisMonth: Double {
-        aiCost(aiThisMonth) { $0.cost(of: $1) }
-    }
-
-    /// 今月の利用料のうち入力の分
-    var aiInputCostThisMonth: Double {
-        aiCost(aiThisMonth) { $0.inputCost(of: $1) }
-    }
-
-    /// 今月の利用料のうち出力の分
-    var aiOutputCostThisMonth: Double {
-        aiCost(aiThisMonth) { $0.outputCost(of: $1) }
-    }
-
-    /// モデルごとの単価を掛けて足す
-    private func aiCost(_ used: [String: AITokens], _ cost: (AIModel, AITokens) -> Double) -> Double {
-        AIModel.all.reduce(0) { $0 + cost($1, used[$1.id] ?? AITokens()) }
+    func aiSummaryThisMonth(_ source: AIProvider) -> AIUsageSummary {
+        AIUsageSummary(aiThisMonth, of: source)
     }
 
     /// 今日を最後にした 7 日分（古い順）
     var aiLastSevenDays: [AIDayPoint] {
         lastSevenDates.map { date in
             let models = aiUsage[InputHistory.dayKey(for: date)] ?? [:]
-            return AIDayPoint(date: date, tokens: models.values.reduce(0) { $0 + $1.total },
-                              cost: aiCost(models) { $0.cost(of: $1) })
+            return AIDayPoint(date: date, claude: AIUsageSummary(models, of: .claude),
+                              chatGPT: AIUsageSummary(models, of: .chatGPT))
         }
     }
 

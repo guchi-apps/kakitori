@@ -6,19 +6,22 @@ struct AIModel {
     let id: String
     let name: String
     let provider: String
+    /// 画面の集計を分ける提供元
+    let source: AIProvider
     let inputPrice: Double
     let outputPrice: Double
 
-    /// 定額のプランの枠を使い、トークンごとの利用料が出ない
-    var isPlan: Bool { inputPrice == 0 && outputPrice == 0 }
+    /// 定額のプランの枠を使い、トークンごとの請求が出ない。金額は従量課金だった場合の換算
+    var isPlan: Bool { source == .chatGPT }
 
     /// Claude API で使うモデル。選んだ理由は eval/README.md
     static let polish = AIModel(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", provider: "Anthropic",
-                                inputPrice: 2, outputPrice: 10)
+                                source: .claude, inputPrice: 2, outputPrice: 10)
 
-    /// ChatGPT のプランの枠で使うモデル（#245）。選んだ理由は eval/README.md
+    /// ChatGPT のプランの枠で使うモデル（#245）。選んだ理由は eval/README.md。
+    /// 単価は API の従量課金の公式の価格（2026-12-29 確認）。キャッシュの割引は数えない
     static let chatGPTPlan = AIModel(id: "gpt-6-luna", name: "GPT-6 Luna", provider: "OpenAI",
-                                     inputPrice: 0, outputPrice: 0)
+                                     source: .chatGPT, inputPrice: 0.1, outputPrice: 0.5)
 
     /// 記録に残りうるモデル。整形のモデルを替えても、前のモデルは記録が消える（60日）までここに残す
     static let all = [polish, chatGPTPlan]
