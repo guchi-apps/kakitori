@@ -4,30 +4,36 @@ import SwiftUI
 /// 整形に使っている AI のモデルと、使用量・利用料の目安。記録はキーボードが書く（`AIUsage`）
 struct AIView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         @Bindable var state = state
         let model = state.aiProvider.model
         let month = DateText.month(Date())
-        let used = state.aiTokensThisMonth
+        let claude = state.aiSummaryThisMonth(.claude)
+        let chatGPT = state.aiSummaryThisMonth(.chatGPT)
         let isMissing = state.polishEnabled && !state.isAIReady
         ThemedScreen {
             ScreenHeader(title: "AI") {
                 HeaderPill(text: isMissing ? state.aiProvider.missingLabel : state.polishEnabled ? "整形オン" : "整形オフ",
-                           dot: state.polishEnabled && !isMissing)
+                           dot: state.polishEnabled && !isMissing, dotColor: state.aiProvider.color)
             }
         } content: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(month)の Claude API の利用料（目安）")
-                    .font(Theme.font(.subheadline))
-                    .foregroundStyle(Theme.subtext)
-                Text(Self.dollars(state.aiCostThisMonth))
-                    .font(Theme.font(44, .heavy, relativeTo: .largeTitle))
-                    .foregroundStyle(Theme.ink)
+            Text("\(month)の利用料（目安）")
+                .font(Theme.font(.subheadline))
+                .foregroundStyle(Theme.subtext)
+                .padding(.horizontal, 4)
+
+            // 文字を大きくしているときは、2枚を縦に積む
+            let tiles = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            tiles {
+                CostTile(source: .claude, title: "Claude API", cost: claude.cost,
+                         note: "API の請求の目安", isSelected: state.aiProvider == .claude)
+                CostTile(source: .chatGPT, title: "ChatGPT", cost: chatGPT.cost,
+                         note: "従量課金だった場合。請求はありません", isSelected: state.aiProvider == .chatGPT)
             }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
-            .accessibilityElement(children: .combine)
+            .fixedSize(horizontal: false, vertical: true)
 
             if isMissing, state.aiProvider == .claude {
                 VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +52,8 @@ struct AIView: View {
             SectionTitle("使う AI")
             VStack(alignment: .leading, spacing: 8) {
                 CapsulePicker(selection: $state.aiProvider,
-                              options: [(.claude, "Claude API"), (.chatGPT, "ChatGPT のプラン")])
+                              options: [(.claude, "Claude API"), (.chatGPT, "ChatGPT のプラン")],
+                              fill: \.color, onFill: \.onColor)
                 if state.aiProvider == .chatGPT { ChatGPTAccountRows() }
             }
             .card(padding: 12)
@@ -57,32 +64,25 @@ struct AIView: View {
             SectionTitle("使っているモデル")
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.name).font(Theme.font(.headline, .bold)).foregroundStyle(Theme.ink)
+                    HStack(spacing: 6) {
+                        Circle().fill(model.source.color).frame(width: 8, height: 8)
+                        Text(model.name).font(Theme.font(.headline, .bold)).foregroundStyle(Theme.ink)
+                    }
                     Text("\(model.provider) ・ 文の整形と単語の判定").font(Theme.font(.footnote)).foregroundStyle(Theme.subtext)
                 }
                 .padding(.vertical, 10)
                 if model.isPlan {
-                    CardRow(title: "料金") { Text("ChatGPT のプランの枠") }
-                } else {
-                    CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }
-                    CardRow(title: "出力の単価") { Text(Self.price(model.outputPrice)) }
+                    CardRow(title: "支払い") { Text("ChatGPT のプランの枠（従量の請求なし）") }
                 }
+                CardRow(title: "入力の単価") { Text(Self.price(model.inputPrice)) }
+                CardRow(title: "出力の単価") { Text(Self.price(model.outputPrice)) }
             }
             .card(padding: 2)
 
             SectionTitle("\(month)の使用量")
-            VStack(spacing: 0) {
-                CardRow(title: "回数", divider: false) { Text("\(used.count.formatted())回") }
-                CardRow(title: "入力トークン") { Self.tokens(used.input, cost: state.aiInputCostThisMonth) }
-                CardRow(title: "出力トークン") { Self.tokens(used.output, cost: state.aiOutputCostThisMonth) }
-                CardRow(title: "合計") {
-                    Text(Self.dollars(state.aiCostThisMonth))
-                        .font(Theme.font(.body, .bold))
-                        .foregroundStyle(Theme.ink)
-                }
-            }
-            .card(padding: 2)
-            SectionNote("トークン数と単価から計算した目安です。時間切れや中断で結果を受け取れなかった分は含みません。ChatGPT の分は回数とトークン数だけを足し、金額には入れません。正確な請求額は Claude Console で確認してください。")
+            MonthTable(claude: claude, chatGPT: chatGPT)
+                .card(padding: 10)
+            SectionNote("トークン数と単価から計算した目安です。ChatGPT の金額は、同じ量を API の従量課金で使った場合の換算です（プランの枠を使うので請求はありません。キャッシュの割引は数えません）。時間切れや中断で結果を受け取れなかった分は含みません。Claude の正確な請求額は Claude Console で確認してください。")
 
             SectionTitle("ステータスハブ")
             NavigationLink {
@@ -110,17 +110,10 @@ struct AIView: View {
         Calendar.current.isDateInToday(date) ? DateText.time(date) : "\(DateText.day(date)) \(DateText.time(date))"
     }
 
-    /// トークン数の下に、その分の金額を添える
-    private static func tokens(_ count: Int, cost: Double) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(count.formatted())
-            Text(dollars(cost)).font(Theme.font(.footnote))
-        }
-        .padding(.vertical, 4)
-    }
-
+    /// 1セント未満は3桁にする（ChatGPT の換算はこの桁になりやすい）
     fileprivate static func dollars(_ value: Double) -> String {
-        value > 0 && value < 0.01 ? "$0.01未満" : String(format: "$%.2f", value)
+        if value > 0, value < 0.001 { return "$0.001未満" }
+        return String(format: value > 0 && value < 0.01 ? "$%.3f" : "$%.2f", value)
     }
 
     private static func price(_ value: Double) -> String {
@@ -279,6 +272,116 @@ private struct ChatGPTAccountRows: View {
     }
 }
 
+// MARK: - 今月の利用料
+
+/// 提供元1つ分の今月の利用料。選んでいる方を提供元の色で囲む
+private struct CostTile: View {
+    let source: AIProvider
+    let title: String
+    let cost: Double
+    let note: String
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle().fill(source.color).frame(width: 8, height: 8)
+                Text(title).font(Theme.font(.footnote, .bold))
+                if isSelected {
+                    Text("使用中")
+                        .font(Theme.font(.caption2, .bold))
+                        .foregroundStyle(source.onColor)
+                        .padding(.horizontal, 6)
+                        .background(source.color, in: .capsule)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(Theme.ink)
+            Text(AIView.dollars(cost))
+                .font(Theme.font(32, .heavy, relativeTo: .largeTitle))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundStyle(isSelected ? Theme.ink : Theme.subtext)
+            Text(note)
+                .font(Theme.font(.caption2))
+                .foregroundStyle(Theme.subtext)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(isSelected ? source.filled : Theme.card, in: .rect(cornerRadius: Theme.radius))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(source.color, lineWidth: 2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - 今月の使用量
+
+/// Claude と ChatGPT を2列に並べた表
+private struct MonthTable: View {
+    let claude: AIUsageSummary
+    let chatGPT: AIUsageSummary
+
+    var body: some View {
+        Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 0) {
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                heading(.claude, "Claude")
+                heading(.chatGPT, "ChatGPT")
+            }
+            .padding(.vertical, 6)
+            row("回数") { cell("\($0.used.count.formatted())回") }
+            row("入力トークン") { cell($0.used.input.formatted(), detail: AIView.dollars($0.inputCost)) }
+            row("出力トークン") { cell($0.used.output.formatted(), detail: AIView.dollars($0.outputCost)) }
+            row("合計") { cell(AIView.dollars($0.cost), isTotal: true) }
+        }
+    }
+
+    private func heading(_ source: AIProvider, _ title: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(source.color).frame(width: 8, height: 8)
+            Text(title).font(Theme.font(.footnote, .bold)).foregroundStyle(Theme.ink)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private func row(_ title: String, @ViewBuilder value: (AIUsageSummary) -> some View) -> some View {
+        Theme.line.frame(height: 1).gridCellUnsizedAxes(.horizontal)
+        GridRow {
+            Text(title)
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .gridColumnAlignment(.leading)
+            value(claude)
+            value(chatGPT)
+        }
+        .frame(minHeight: 48)
+    }
+
+    private func cell(_ text: String, detail: String? = nil, isTotal: Bool = false) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(text)
+                .font(Theme.font(.body, isTotal ? .bold : .regular))
+                .foregroundStyle(isTotal ? Theme.ink : Theme.subtext)
+            if let detail {
+                Text(detail).font(Theme.font(.footnote)).foregroundStyle(Theme.subtext)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.vertical, 4)
+    }
+}
+
 // MARK: - 1日ごとの使用量
 
 private struct DailyTokensCard: View {
@@ -286,16 +389,14 @@ private struct DailyTokensCard: View {
 
     var body: some View {
         let most = max(1, days.map(\.tokens).max() ?? 1)
-        let total = days.reduce(0) { $0 + $1.tokens }
-        let totalTokens = "7日間で \(Self.short(total))トークン"
-        let totalCost = AIView.dollars(days.reduce(0) { $0 + $1.cost })
+        let totalTokens = "7日間で \(Self.short(days.reduce(0) { $0 + $1.tokens }))トークン"
         VStack(alignment: .leading, spacing: 10) {
             // 1 行に収まらない幅や文字の大きさでは、合計を見出しの下へ送る
             ViewThatFits(in: .horizontal) {
-                CardLabel(title: "1日ごとの使用量", detail: "\(totalTokens) ・ \(totalCost)")
+                CardLabel(title: "1日ごとの使用量", detail: totalTokens)
                 VStack(alignment: .leading, spacing: 2) {
                     CardLabel(title: "1日ごとの使用量", detail: nil)
-                    Text("\(totalTokens) ・ \(totalCost)")
+                    Text(totalTokens)
                         .font(Theme.font(.footnote))
                         .foregroundStyle(Theme.subtext)
                 }
@@ -308,31 +409,71 @@ private struct DailyTokensCard: View {
                             .font(Theme.font(.caption2))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
-                        if day.tokens > 0 {
-                            Text(Self.shortDollars(day.cost))
-                                .font(Theme.font(.caption2, .bold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                        }
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(isToday ? Theme.accent : Theme.muted)
-                            .frame(height: max(4, 56 * CGFloat(day.tokens) / CGFloat(most)))
+                        cost(day.claude, of: .claude)
+                        cost(day.chatGPT, of: .chatGPT)
+                        bar(day, most: most)
                         Text(DateText.weekday(day.date))
                             .font(Theme.font(.caption, isToday ? .bold : .regular))
                     }
                     .foregroundStyle(isToday ? Theme.ink : Theme.subtext)
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(DateText.day(day.date))、\(day.tokens)トークン、\(AIView.dollars(day.cost))")
+                    .accessibilityLabel("\(DateText.day(day.date))、\(day.tokens)トークン、Claude \(AIView.dollars(day.claude.cost))、ChatGPT の従量換算 \(AIView.dollars(day.chatGPT.cost))")
                 }
+            }
+            // 凡例を兼ねた 7 日間の金額。横に収まらなければ縦に並べる
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { legend }
+                VStack(alignment: .leading, spacing: 4) { legend }
             }
         }
         .card()
     }
 
+    @ViewBuilder
+    private var legend: some View {
+        legendItem(.claude, "Claude \(AIView.dollars(days.reduce(0) { $0 + $1.claude.cost }))")
+        legendItem(.chatGPT, "ChatGPT（従量換算） \(AIView.dollars(days.reduce(0) { $0 + $1.chatGPT.cost }))")
+    }
+
+    private func legendItem(_ source: AIProvider, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(source.color).frame(width: 8, height: 8)
+            Text(text).font(Theme.font(.caption)).foregroundStyle(Theme.subtext)
+        }
+    }
+
+    /// その日に使った提供元だけ、棒の上に金額を出す
+    @ViewBuilder
+    private func cost(_ summary: AIUsageSummary, of source: AIProvider) -> some View {
+        if summary.used.total > 0 {
+            Text(Self.shortDollars(summary.cost))
+                .font(Theme.font(.caption2, .bold))
+                .foregroundStyle(source.textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+
+    /// 下が Claude、上が ChatGPT の積み上げ。使っていない日は細い線だけ
+    @ViewBuilder
+    private func bar(_ day: AIDayPoint, most: Int) -> some View {
+        if day.tokens == 0 {
+            RoundedRectangle(cornerRadius: 6).fill(Theme.muted).frame(height: 4)
+        } else {
+            let height = max(4, 56 * CGFloat(day.tokens) / CGFloat(most))
+            let chatGPT = height * CGFloat(day.chatGPT.used.total) / CGFloat(day.tokens)
+            VStack(spacing: 0) {
+                AIProvider.chatGPT.color.frame(height: chatGPT)
+                AIProvider.claude.color.frame(height: height - chatGPT)
+            }
+            .clipShape(.rect(cornerRadius: 6))
+        }
+    }
+
     /// 棒の上は幅が狭いので、少額は記号で書く
     private static func shortDollars(_ value: Double) -> String {
-        value > 0 && value < 0.01 ? "<$0.01" : AIView.dollars(value)
+        value > 0 && value < 0.001 ? "<$0.001" : AIView.dollars(value)
     }
 
     /// 9,800 や 1.5万
