@@ -56,6 +56,8 @@ Set-Content $settings "Memo" -NoNewline
 Set-Content $model "model" -NoNewline
 # ランナーでは GPU のドライバーに触らない
 Set-Content "$local\gpu-off" "" -NoNewline
+# 試している途中で、公開済みの版へ自動更新させない
+Set-Content "$local\no-auto-update" "" -NoNewline
 Remove-ItemProperty $runKey kakitori
 $process = StartApp
 Run $Setup @("/LOG=update.log")
@@ -66,9 +68,20 @@ Assert ($null -eq (StartupValue)) "オフにした自動起動は、更新して
 Assert ((Get-Content $settings) -eq "Memo") "設定が残る"
 Assert (Test-Path $model) "認識モデルが残る"
 
+Assert ($null -eq (Get-Process kakitori -ErrorAction SilentlyContinue)) "手で上書きしたときは、画面なしでは起動し直さない"
+
+Write-Host "--- アプリからの自動更新と同じ引数で上書きする"
+$process = StartApp
+Run $Setup @("/LOG=auto-update.log", "/RELAUNCH=1")
+Assert ($process.WaitForExit(1000)) "起動中の kakitori が終わった"
+for ($i = 0; $i -lt 50 -and -not ($process = Get-Process kakitori -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 200 }
+Start-Sleep 3
+Assert ($process -and -not $process.HasExited) "入れ替えた後に起動し直した"
+Assert ($process.MainWindowHandle -eq 0) "起動し直したときは、ウィンドウを開かない"
+Assert ($null -eq (StartupValue)) "自動更新でも、自動起動の設定を変えない"
+
 Write-Host "--- 起動中にアンインストールする"
 Set-ItemProperty $runKey kakitori "`"$app\kakitori.exe`""
-$process = StartApp
 Run "$app\unins000.exe" @()
 # 本体は一時フォルダへ写ってから消すので、少し待つ
 for ($i = 0; $i -lt 50 -and ((Test-Path $app) -or (Test-Path $uninstallKey)); $i++) { Start-Sleep -Milliseconds 200 }
