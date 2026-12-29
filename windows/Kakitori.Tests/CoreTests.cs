@@ -257,8 +257,8 @@ public class GpuGuardTests : IDisposable
     public void ショートカットキーは表記と保存した形から戻せる()
     {
         Assert.Equal("Ctrl+Alt+Space", HotkeyChoice.Default.Title);
-        Assert.True(HotkeyChoice.IsTaken(HotkeyChoice.Edit + "\n"));
-        Assert.False(HotkeyChoice.IsTaken(HotkeyChoice.Default.ToString()));
+        Assert.Equal("右Alt+Space", HotkeyChoice.EditDefault.Title);
+        Assert.Equal(HotkeyChoice.EditDefault, HotkeyChoice.Parse(HotkeyChoice.EditDefault + "\n"));
         var choice = new HotkeyChoice(0x78, Control: true, Alt: false, Shift: true);
         Assert.Equal("Ctrl+Shift+F9", choice.Title);
         Assert.Equal(choice, HotkeyChoice.Parse(choice.ToString()));
@@ -272,8 +272,21 @@ public class GpuGuardTests : IDisposable
     [InlineData("1:86")] // Ctrl+V は貼り付けに使う
     [InlineData("1:67")] // Ctrl+C
     [InlineData("3:17")] // 修飾キーだけ
-    [InlineData("7:32")] // Ctrl+Alt+Shift+Space は声の指示に使う
+    [InlineData("9:65")] // 右Alt の指定だけで Alt が無い
     public void 使えないショートカットキーは読まない(string text) => Assert.Null(HotkeyChoice.Parse(text));
+
+    [Fact]
+    public void 指示のキーは録音のキーと重ならない()
+    {
+        var altSpace = new HotkeyChoice(0x20, Control: false, Alt: true, Shift: false);
+        Assert.True(altSpace.Overlaps(HotkeyChoice.EditDefault));
+        Assert.False(HotkeyChoice.Default.Overlaps(HotkeyChoice.EditDefault));
+
+        Assert.Equal(HotkeyChoice.EditDefault, HotkeyChoice.ForEdit(HotkeyChoice.Default, null));
+        Assert.Equal(HotkeyChoice.EditFallback, HotkeyChoice.ForEdit(altSpace, null));
+        Assert.Equal(HotkeyChoice.EditFallback, HotkeyChoice.ForEdit(HotkeyChoice.Default, HotkeyChoice.EditFallback));
+        Assert.Equal(HotkeyChoice.EditDefault, HotkeyChoice.ForEdit(HotkeyChoice.EditFallback, HotkeyChoice.EditFallback));
+    }
 
     [Fact]
     public void 声の大きさは無音が0で大きい音が1()

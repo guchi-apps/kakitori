@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Kakitori.Core;
 
 namespace Kakitori;
@@ -7,6 +8,7 @@ namespace Kakitori;
 internal sealed class SettingsForm : Form
 {
     private readonly TextBox hotkey = new() { ReadOnly = true, Width = 300 };
+    private readonly TextBox editHotkey = new() { ReadOnly = true, Width = 300 };
     private readonly Label hotkeyNote = new() { AutoSize = true, MaximumSize = new Size(420, 0) };
     private readonly TextBox key = new() { UseSystemPasswordChar = true, Width = 420 };
     private readonly Label current = new() { AutoSize = true };
@@ -18,18 +20,21 @@ internal sealed class SettingsForm : Form
     private readonly Action suspendHotkey;
     private readonly Action resumeHotkey;
     private HotkeyChoice choice;
+    private HotkeyChoice editChoice;
 
     /// <summary>提供元・キー・ログインのどれかが変わった</summary>
     public event Action? AIChanged;
 
     /// <param name="suspendHotkey">キーを選ぶ間は、今の組み合わせも押せるように登録を外す</param>
     /// <param name="changeHotkey">保存する。登録できないときは理由を返す</param>
-    public SettingsForm(HotkeyChoice hotkeyChoice, Action suspendHotkey, Action resumeHotkey,
-                        Func<HotkeyChoice, string?> changeHotkey)
+    /// <param name="changeEditHotkey">指示のキーを保存する。登録できないときは理由を返す</param>
+    public SettingsForm(HotkeyChoice hotkeyChoice, HotkeyChoice editHotkeyChoice, Action suspendHotkey, Action resumeHotkey,
+                        Func<HotkeyChoice, string?> changeHotkey, Func<HotkeyChoice, string?> changeEditHotkey)
     {
         this.suspendHotkey = suspendHotkey;
         this.resumeHotkey = resumeHotkey;
         choice = hotkeyChoice;
+        editChoice = editHotkeyChoice;
 
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
@@ -43,19 +48,10 @@ internal sealed class SettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
 
         const string guide = "欄を選んで、使いたいキーを押してから保存します（Ctrl か Alt を含む組み合わせ）。\n"
-                             + "Ctrl+Alt+Shift+Space は、選んだ文への声の指示に使うので選べません。";
-        hotkey.Text = choice.Title;
-        hotkey.Enter += (_, _) => suspendHotkey();
-        hotkey.Leave += (_, _) => resumeHotkey();
+                             + "右側の Alt を押すと「右Alt」として登録し、左の Alt では反応しません。";
         hotkeyNote.Text = guide;
-        var saveHotkey = new Button { Text = "保存", AutoSize = true };
-        saveHotkey.Click += (_, _) =>
-        {
-            var error = changeHotkey(choice);
-            hotkeyNote.Text = error ?? $"{choice.Title} を使えるようにしました";
-        };
-        var hotkeyLine = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        hotkeyLine.Controls.AddRange([hotkey, saveHotkey]);
+        var hotkeyLine = HotkeyLine(hotkey, () => choice, changeHotkey);
+        var editHotkeyLine = HotkeyLine(editHotkey, () => editChoice, changeEditHotkey);
 
         var claude = new RadioButton { Text = "Claude API（自分の API キー）", AutoSize = true };
         var chatGPT = new RadioButton { Text = "ChatGPT のプランの枠（Plus・Pro）", AutoSize = true };
@@ -103,8 +99,10 @@ internal sealed class SettingsForm : Form
 
         var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Padding = new Padding(16) };
         panel.Controls.AddRange([
-            new Label { Text = "ショートカットキー", AutoSize = true },
+            new Label { Text = "ショートカットキー（話す）", AutoSize = true },
             hotkeyLine,
+            new Label { Text = "ショートカットキー（選んだ文への声の指示）", AutoSize = true },
+            editHotkeyLine,
             hotkeyNote,
             Heading("整形と声の指示に使う AI"),
             claude,
@@ -132,6 +130,19 @@ internal sealed class SettingsForm : Form
         ActiveControl = key;
         ShowApiKey(saved: Settings.ApiKey is not null);
         ShowAccount();
+    }
+
+    /// <summary>キーを選ぶ欄と、保存のボタン</summary>
+    private FlowLayoutPanel HotkeyLine(TextBox box, Func<HotkeyChoice> selected, Func<HotkeyChoice, string?> change)
+    {
+        box.Text = selected().Title;
+        box.Enter += (_, _) => suspendHotkey();
+        box.Leave += (_, _) => resumeHotkey();
+        var save = new Button { Text = "保存", AutoSize = true };
+        save.Click += (_, _) => hotkeyNote.Text = change(selected()) ?? $"{selected().Title} を使えるようにしました";
+        var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        line.Controls.AddRange([box, save]);
+        return line;
     }
 
     private static Label Heading(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 16, 3, 3) };
@@ -211,7 +222,7 @@ internal sealed class SettingsForm : Form
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
-        if (ActiveControl == hotkey) suspendHotkey();
+        if (ActiveControl == hotkey || ActiveControl == editHotkey) suspendHotkey();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -224,14 +235,20 @@ internal sealed class SettingsForm : Form
     // Alt を含む組み合わせはメニューの操作に取られるので、ここで受け取る
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (!hotkey.Focused || (keyData & (Keys.Control | Keys.Alt)) == 0) return base.ProcessCmdKey(ref msg, keyData);
+        var box = hotkey.Focused ? hotkey : editHotkey.Focused ? editHotkey : null;
+        if (box is null || (keyData & (Keys.Control | Keys.Alt)) == 0) return base.ProcessCmdKey(ref msg, keyData);
+        var alt = (keyData & Keys.Alt) != 0;
         var pressed = new HotkeyChoice((int)(keyData & Keys.KeyCode),
-            (keyData & Keys.Control) != 0, (keyData & Keys.Alt) != 0, (keyData & Keys.Shift) != 0);
+            (keyData & Keys.Control) != 0, alt, (keyData & Keys.Shift) != 0,
+            RightAlt: alt && GetKeyState((int)Keys.RMenu) < 0);
         if (pressed.IsValid)
         {
-            choice = pressed;
-            hotkey.Text = pressed.Title;
+            if (box == hotkey) choice = pressed;
+            else editChoice = pressed;
+            box.Text = pressed.Title;
         }
         return true;
     }
+
+    [DllImport("user32.dll")] private static extern short GetKeyState(int key);
 }
