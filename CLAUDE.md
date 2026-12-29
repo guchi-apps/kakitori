@@ -42,6 +42,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
   - `KeyboardViewController.swift` — 「🎙 話す」（Web 方式）のボタン、結果の整形と入力、面の切り替えと手入力の反映
   - `KeyboardView.swift`（声の面）・`FlickPadView.swift`（かな・数字のフリック）・`AlphabetKeyboardView.swift`（英字と、同じ配列の数字・記号）
   - `KeyFeedback.swift` — 手入力の面のキーのクリック音・振動・押している色。音は入力ビューが `KeyboardInputView` であることが条件
+  - `KeyHitArea.swift` — 手入力の面のキーのすき間と端の余白に触れたとき、いちばん近いキーへ渡す（#352。距離の上限あり）。透明な場所へのタッチは iOS が渡さないことがあるとされるので、面の背景にごく薄い色を敷く。外さない。実機では未確認
   - `DeleteKey.swift` — 全部の面の削除キー。左へ滑らせて離すと改行の手前まで消す（カーソルの前の文はアプリが返した範囲まで。#137）。左へ滑らせてから上へ動かして離すと、カーソルの前をすべて消す（返った分を消しては読み直す。別の操作や音声の文の入力で止める。実機では未確認。#193）
   - `KanaComposer.swift` — 入力中の読みとかな漢字変換。[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter)（`ios/Packages/ZenzKanaKanji` で `ZenzaiCPU` の trait を付けて取り込み、版もそこで固定）を使い、端末内だけで変換する。学習はしない。絵文字辞書は配布元にライセンス表示が無いので使わず（`textReplacer: .empty`）、ビルドの後に拡張から取り除く（`project.yml` の `postBuildScripts`）。依存の版（間接の依存も）は `ios/Package.resolved` で固定する。ライセンス表示は `ios/App/Licenses.txt`
   - `DictationSession.swift` — 録音と文字起こしをプロセスで1つ持つ。画面は出るたびに引き継ぐ（#112）
