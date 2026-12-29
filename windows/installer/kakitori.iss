@@ -107,15 +107,18 @@ begin
   if StopRunning then Result := '' else Result := StillRunning;
 end;
 
-{ アプリからの自動更新（Installation.cs）では、最後に起動し直す。
+{ アプリからの更新（Installation.cs）では、最後に起動し直す。1 はトレイだけ、2 はウィンドウも開く。
   Run セクションは失敗すると動かないので、入れ替えられずに前の版が残ったときも起動できるように、ここで行う }
 procedure DeinitializeSetup;
 var
   Code: Integer;
+  Relaunch, Arguments: String;
 begin
-  if (AppExe = '') or (ExpandConstant('{param:RELAUNCH|0}') <> '1') then Exit;
+  Relaunch := ExpandConstant('{param:RELAUNCH|0}');
+  if (AppExe = '') or ((Relaunch <> '1') and (Relaunch <> '2')) then Exit;
   if CheckForMutexes('{#RunningMutex}') or not FileExists(AppExe) then Exit;
-  Exec(AppExe, '--background', '', SW_SHOWNORMAL, ewNoWait, Code);
+  if Relaunch = '1' then Arguments := '--background' else Arguments := '';
+  Exec(AppExe, Arguments, '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 function InitializeUninstall: Boolean;

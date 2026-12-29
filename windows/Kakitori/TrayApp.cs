@@ -68,7 +68,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>取得も照合も済んだ新しい版</summary>
     private (Version Version, string Setup)? readyUpdate;
 
-    /// <param name="background">更新の後の起動。ウィンドウを開かない</param>
+    /// <param name="background">更新の後の起動で、ウィンドウを開かない（ウィンドウから更新したときは開く）</param>
     public TrayApp(bool background)
     {
         var menu = new ContextMenuStrip();
@@ -667,10 +667,10 @@ internal sealed class TrayApp : ApplicationContext
         }
         if (readyUpdate is not { } ready || Settings.Updates.HasFailed(ready.Version)) return;
         if (UpdateBlocker() is not null || Installation.UserIdle < UpdateIdle) return;
-        await InstallUpdateAsync(ready.Version, ready.Setup);
+        await InstallUpdateAsync(ready.Version, ready.Setup, showWindow: false);
     }
 
-    /// <param name="fromWindow">ウィンドウのボタンから。版の横に出す状況は、通知しない</param>
+    /// <param name="fromWindow">ウィンドウのボタンから。版の横に出す状況は通知せず、入れ替えた後にウィンドウを開き直す</param>
     private async Task UpdateNowAsync(bool fromWindow)
     {
         if (checkingUpdate) return;
@@ -690,7 +690,7 @@ internal sealed class TrayApp : ApplicationContext
             if (!fromWindow) Notify($"v{Installation.Version} が最新です");
         }
         else if (UpdateBlocker() is { } blocker) Notify($"{blocker}から、もう一度選んでください");
-        else await InstallUpdateAsync(ready.Version, ready.Setup);
+        else await InstallUpdateAsync(ready.Version, ready.Setup, showWindow: fromWindow);
     }
 
     /// <summary>今は入れ替えられない理由。入れ替えられるときは null</summary>
@@ -732,7 +732,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ShowUpdateState(UpdateNote note) => main.ShowUpdate(note, readyUpdate?.Version);
 
-    private async Task InstallUpdateAsync(Version version, string setup)
+    private async Task InstallUpdateAsync(Version version, string setup, bool showWindow)
     {
         // 入れ替える間に、録音を始めさせない
         state = State.Working;
@@ -742,7 +742,7 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             Settings.Updates.Begin(version);
-            using var installer = Installation.Update(setup);
+            using var installer = Installation.Update(setup, showWindow);
             // うまく進めば、待つ間にインストーラーがこのアプリを終わらせる
             await installer.WaitForExitAsync();
             reason = $"番号 {installer.ExitCode}";
