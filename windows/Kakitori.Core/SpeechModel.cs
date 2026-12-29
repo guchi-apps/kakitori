@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-
 namespace Kakitori.Core;
 
 /// <summary>認識モデルの取得。版と SHA-256 を固定し、合わないファイルは使わない</summary>
@@ -19,37 +17,7 @@ public sealed record SpeechModel(string FileName, Uri Url, long Size, string Sha
         var path = Path.Combine(directory, FileName);
         // 照合できたファイルだけをこの名前にするので、あれば使える
         if (File.Exists(path)) return path;
-        Directory.CreateDirectory(directory);
-        var partial = path + ".part";
-        try
-        {
-            using var response = await client.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var file = File.Create(partial))
-            {
-                var buffer = new byte[1 << 16];
-                long received = 0;
-                var reported = -1;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    hash.AppendData(buffer, 0, read);
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                    received += read;
-                    var percent = (int)Math.Min(100, received * 100 / Size);
-                    if (percent != reported) progress?.Report(reported = percent);
-                }
-            }
-            if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("認識モデルのファイルが壊れています");
-            File.Move(partial, path);
-            return path;
-        }
-        finally
-        {
-            File.Delete(partial);
-        }
+        await VerifiedDownload.SaveAsync(client, Url, Size, Sha256, path, "認識モデルのファイルが壊れています", progress, cancellationToken);
+        return path;
     }
 }

@@ -103,6 +103,89 @@ public class CoreTests
         Assert.Equal([0.5f, -1f], Audio.ToSamples([0x00, 0x40, 0x00, 0x80]));
     }
 
+    private static string Release(string tag, string body = "setup", string name = AppUpdate.AssetName,
+                                  string host = "https://github.com/guchi-apps/kakitori/releases/download/", string? digest = null) =>
+        JsonSerializer.Serialize(new
+        {
+            tag_name = tag,
+            assets = new[]
+            {
+                new
+                {
+                    name, size = body.Length, browser_download_url = $"{host}{tag}/{name}",
+                    digest = digest ?? "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant(),
+                },
+            },
+        });
+
+    private static Task<AppUpdate?> Find(string release) =>
+        AppUpdate.FindAsync(new HttpClient(new Stub(HttpStatusCode.OK, release)), new Version(0, 20, 0));
+
+    [Fact]
+    public async Task 照合できる新しい版だけを更新の対象にする()
+    {
+        Assert.Equal(new Version(0, 21, 0), (await Find(Release("v0.21.0")))?.Version);
+        Assert.NotNull(await Find(Release("v0.100.0")));
+        Assert.Null(await Find(Release("v0.20.0")));
+        Assert.Null(await Find(Release("v0.9.0")));
+        Assert.Null(await Find(Release("v0.21.0", name: "other.exe")));
+        Assert.Null(await Find(Release("v0.21.0", host: "https://example.invalid/")));
+        Assert.Null(await Find(Release("v0.21.0", digest: "")));
+    }
+
+    [Fact]
+    public async Task 更新は照合できたものだけを残し_前の版と壊れたものは置き換える()
+    {
+        var directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "kakitori-setup-0.20.0.exe"), "old");
+            File.WriteAllText(Path.Combine(directory, "kakitori-setup-0.21.0.exe"), "broken");
+            var update = (await Find(Release("v0.21.0")))!;
+            var path = await update.DownloadAsync(new HttpClient(new Stub(HttpStatusCode.OK, "setup")), directory);
+            Assert.Equal("setup", File.ReadAllText(path));
+            Assert.Equal([path], Directory.GetFiles(directory));
+
+            // 取得済みなら通信しない
+            Assert.Equal(path, await update.DownloadAsync(new HttpClient(new Stub(HttpStatusCode.NotFound, "")), directory));
+
+            File.Delete(path);
+            await Assert.ThrowsAsync<InvalidDataException>(
+                () => update.DownloadAsync(new HttpClient(new Stub(HttpStatusCode.OK, "other")), directory));
+            Assert.Empty(Directory.GetFiles(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 更新の結果は1回だけ返し_失敗した版を覚える()
+    {
+        var directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var (old, next) = (new Version(0, 20, 0), new Version(0, 21, 0));
+            var record = new UpdateRecord(directory);
+            Assert.Equal(UpdateOutcome.None, record.Finish(old));
+
+            record.Begin(next);
+            Assert.Equal(UpdateOutcome.Failed, record.Finish(old));
+            Assert.Equal(UpdateOutcome.None, record.Finish(old));
+            Assert.True(record.HasFailed(next));
+            Assert.False(record.HasFailed(new Version(0, 22, 0)));
+
+            record.Begin(next);
+            Assert.Equal(UpdateOutcome.Updated, record.Finish(next));
+            Assert.False(record.HasFailed(next));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

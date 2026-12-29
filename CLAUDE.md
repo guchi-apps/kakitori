@@ -88,6 +88,7 @@ iOS の音声入力キーボード（キーボード拡張 + 本体アプリ）�
 - 履歴（`Kakitori.Core/History.cs`。1件1ファイル、500件まで、初期値オン）と単語帳（`WordDictionary.cs`。100語まで）も DPAPI で暗号化する（#283）。履歴は外部へ送らない。単語帳のファイルがあるのに読めないときは、空として扱わず保存を止める（上書きで消えるため。#317）。単語は整形と声の指示のたびに API へ送る。置き換えの決まりと整形の指示の文面は iOS 版（`WordDictionary.apply`・`TextPolisher.dictionarySection`）に合わせ、変えるときは両方直す。固有名詞の自動登録と日ごとの集計は無い。画面（`HistoryForm.cs`・`DictionaryForm.cs`）は実機で未確認
 - CI のジョブは `ci.yml` に置く（自動マージ前の CI 待ちと自動修復は「CI」だけを見る）
 - `installer/` — インストーラー（Inno Setup。GitHub のランナーに入っているものを使う。#302）。`build.ps1` が発行と作成、`test.ps1` が CI での導入・起動中の上書き・アンインストールの確認。管理者権限なしで `%LOCALAPPDATA%\Programs\kakitori` へ入れる。`AppId` は変えない（更新にならず、別のアプリとして入る）。起動中のアプリは、名前付きイベント `kakitori-quit` で終了を頼み、ミューテックス `kakitori-single-instance` が消えるのを待つ（名前は `Program.cs` と揃える）。自動起動は `HKCU` の `Run`（`Startup.cs` と同じ値）で、更新では変えない。署名はしない
+- 自動更新（#324）: `Kakitori.Core/AppUpdate.cs`（GitHub Releases の確認・取得と SHA-256 の照合、結果の記録）と `Installation.cs`、`TrayApp.cs`。インストーラーで入れたものだけが対象で、PC に10分触っていないときに `/VERYSILENT /RELAUNCH=1` で入れ替える。起動し直すのは `kakitori.iss` の `DeinitializeSetup`（失敗して前の版が残ったときも起動するため、`[Run]` にしない）。失敗した版は自動で繰り返さない。Release のファイル名 `kakitori-setup.exe`・タグ `v<版>`・`AppId` を変えると、入れてある版が更新できなくなる。実機では未確認
 - 配布: 版は `version.json`（iOS と共通）。公開すると `ios-testflight.yml` が `v<版>` の Release に `kakitori-setup.exe` を付ける（Release は TestFlight の配布が成功したときにできるので、失敗すると Windows 版も付かない）。develop の版は CI の成果物 `kakitori-windows`（30日で消える）
 - まだ無いもの: 単語の自動登録、話しながら直す
 
