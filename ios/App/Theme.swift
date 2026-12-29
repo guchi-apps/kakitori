@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 本体アプリの色と書体。無地の白・黒に山吹を 1 色。山吹は「今日・現在・オン」とアイコンに使う。
+/// 例外は「AI」の画面の青緑で、ChatGPT を Claude（山吹）と分けるためだけに使う。
 /// 文字は同梱の LINE Seed JP（`App/Fonts/`。SIL OFL）。キーボードは iOS 標準の書体のまま。
 enum Theme {
     static let background = dynamic(light: 0xF6F5F2, dark: 0x0F0E0C)
