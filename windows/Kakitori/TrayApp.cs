@@ -660,10 +660,7 @@ internal sealed class TrayApp : ApplicationContext
             }
         }
         if (readyUpdate is not { } ready || Settings.Updates.HasFailed(ready.Version)) return;
-        // 認識モデルの取得を途中で止めると、初めからやり直しになる
-        if (state != State.Idle || modelTask is { IsCompleted: false } || Installation.UserIdle < UpdateIdle) return;
-        // 設定や単語帳の、書きかけの内容を失わせない
-        if (Application.OpenForms.Cast<Form>().Any(form => form != main && form.Visible)) return;
+        if (UpdateBlocker() is not null || Installation.UserIdle < UpdateIdle) return;
         await InstallUpdateAsync(ready.Version, ready.Setup);
     }
 
@@ -681,8 +678,19 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
         if (readyUpdate is not { } ready) Notify($"v{Installation.Version} が最新です");
-        else if (state != State.Idle) Notify("録音や処理が終わってから、もう一度選んでください");
+        else if (UpdateBlocker() is { } blocker) Notify($"{blocker}から、もう一度選んでください");
         else await InstallUpdateAsync(ready.Version, ready.Setup);
+    }
+
+    /// <summary>今は入れ替えられない理由。入れ替えられるときは null</summary>
+    private string? UpdateBlocker()
+    {
+        if (state != State.Idle) return "録音や処理が終わって";
+        // 認識モデルの取得を途中で止めると、初めからやり直しになる
+        if (modelTask is { IsCompleted: false }) return "認識モデルの取得が終わって";
+        // 設定や単語帳の、書きかけの内容を失わせない
+        if (Application.OpenForms.Cast<Form>().Any(form => form != main && form.Visible)) return "開いている画面を閉じて";
+        return null;
     }
 
     private async Task FindUpdateAsync(bool skipFailed)
