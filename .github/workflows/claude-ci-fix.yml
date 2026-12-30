@@ -22,12 +22,12 @@ on:
 
 jobs:
   ci-fix:
-    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-ci-fix.yml@workflows/v62
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-ci-fix.yml@workflows/v63
     with:
       issue-number: ${{ inputs.issue_number }}
       verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が無ければ先に `python3 -m pip install pyyaml`）を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
       # 上の uses: と同じタグを指定する。片方だけ上げると新しいワークフローで古いプロンプトが使われる。
-      prompts-ref: workflows/v62
+      prompts-ref: workflows/v63
     secrets: inherit
     permissions:
       contents: write
