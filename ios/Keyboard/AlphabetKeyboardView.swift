@@ -1,6 +1,6 @@
 import UIKit
 
-/// 英字 QWERTY の面と、同じ配列の数字・記号の面。予測や自動修正はしない
+/// 英字 QWERTY の面と、同じ配列の数字・記号の面。英字の面は上の空きに予測を出す（#357）。自動修正はしない
 final class AlphabetKeyboardView: UIView {
     enum Kind { case letters, number }
     private enum Shift { case off, once, locked }
@@ -16,6 +16,11 @@ final class AlphabetKeyboardView: UIView {
 
     /// 上の空きに出す「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
+
+    /// 予測の帯で押した語。`typed` はその帯を作ったときの打ちかけの語
+    var onSelectPrediction: ((_ prediction: String, _ typed: String) -> Void)?
+    private let predictionBar = CandidateBar()
+    private var predictions: (typed: String, words: [String]) = ("", [])
 
     private static let popupColor = UIColor {
         $0.userInterfaceStyle == .dark ? UIColor(white: 0.54, alpha: 1) : .white
@@ -46,6 +51,14 @@ final class AlphabetKeyboardView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) は使わない") }
+
+    /// 打ったとおりの語を左端に、続けて予測を出す。`typed` が空なら帯を空にする
+    func showPredictions(_ words: [String], typed: String) {
+        predictions = (typed, words)
+        UIView.performWithoutAnimation {
+            predictionBar.show(typed.isEmpty ? [] : ["“\(typed)”"] + words, selected: nil)
+        }
+    }
 
     /// キーのすき間と余白は、いちばん近いキーが受ける。上の空きは除く（#352）
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -96,6 +109,22 @@ final class AlphabetKeyboardView: UIView {
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        if kind == .letters {
+            predictionBar.isPrediction = true
+            predictionBar.onSelect = { [weak self] index in
+                guard let self, index <= predictions.words.count else { return }
+                let word = index == 0 ? predictions.typed : predictions.words[index - 1]
+                onSelectPrediction?(word, predictions.typed)
+            }
+            predictionBar.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(predictionBar)
+            NSLayoutConstraint.activate([
+                predictionBar.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+                predictionBar.heightAnchor.constraint(equalToConstant: CandidateBar.height),
+                predictionBar.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
+                predictionBar.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            ])
+        }
         editButton.addAction(UIAction { [weak self] _ in self?.onAction?(.editSelection) }, for: .touchUpInside)
         addSubview(editButton)
 

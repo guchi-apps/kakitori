@@ -359,6 +359,8 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
     private let grid: Bool
     /// 一覧で 1 行に 1 件ずつ左寄せで並べる（登録の呼び出し）
     var isOnePerRow = false
+    /// 英語の予測（#357）。先頭は打ったとおりの語なので薄くし、候補の間に区切り線を引く
+    var isPrediction = false
 
     init(grid: Bool = false) {
         self.grid = grid
@@ -412,6 +414,7 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         let cell = dequeueReusableCell(withReuseIdentifier: Cell.identifier, for: indexPath)
         (cell as? Cell)?.show(texts[indexPath.item], font: font, selected: indexPath.item == selected, grid: grid,
                               leading: isOnePerRow)
+        (cell as? Cell)?.showPrediction(isPrediction, typed: indexPath.item == 0)
         return cell
     }
 
@@ -434,9 +437,15 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         static let inset: CGFloat = 12
         private let label = UILabel()
         private let separator = UIView()
+        private let divider = UIView()
 
         override init(frame: CGRect) {
             super.init(frame: frame)
+            divider.backgroundColor = .separator
+            divider.frame = CGRect(x: bounds.width - 1, y: 8, width: 1, height: bounds.height - 16)
+            divider.autoresizingMask = [.flexibleLeftMargin, .flexibleHeight]
+            divider.isHidden = true
+            contentView.addSubview(divider)
             label.textColor = .label
             contentView.addSubview(label)
             contentView.layer.cornerRadius = 6
@@ -457,6 +466,11 @@ final class CandidateBar: UICollectionView, UICollectionViewDataSource, UICollec
         override func layoutSubviews() {
             super.layoutSubviews()
             label.frame = contentView.bounds.insetBy(dx: Self.inset, dy: 0)
+        }
+
+        func showPrediction(_ isPrediction: Bool, typed: Bool) {
+            divider.isHidden = !isPrediction
+            label.textColor = isPrediction && typed ? .secondaryLabel : .label
         }
 
         func show(_ text: String, font: UIFont, selected: Bool, grid: Bool, leading: Bool) {
