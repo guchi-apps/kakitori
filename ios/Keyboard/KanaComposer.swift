@@ -340,6 +340,8 @@ final class KanaComposer {
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return ConvertRequestOptions(
             N_best: 10,
+            // 指定しないと iOS だけオンになり、「ちかい」が「違い」になる（#358）。打ち間違いは `KanaTypo` で直す
+            needTypoCorrection: false,
             requireJapanesePrediction: true,
             requireEnglishPrediction: false,
             keyboardLanguage: .ja_JP,
