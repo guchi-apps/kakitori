@@ -124,6 +124,12 @@ final class KeyboardViewController: UIInputViewController {
     /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
     private var typedWord = ""
     private var typedDocument: UUID?
+    /// 英字の面の予測（#357）。自分の語は面を出すときに読み直す
+    private let predictor = EnglishPredictor()
+    private var ownWords = EnglishPredictor.OwnWords()
+    private var predictionTask: Task<Void, Never>?
+    /// 予測を出している（調べている）打ちかけの語。nil は帯を必ず描き直す
+    private var predictedWord: String?
     /// 削除と ◀▶ の長押しの繰り返し
     private var repeatTimer: Timer?
     /// 「すべて削除」の続き。前の文が無くなるまで繰り返す
@@ -238,12 +244,14 @@ final class KeyboardViewController: UIInputViewController {
         }
         discardCompositionIfCursorMoved()
         updateSelection()
+        updatePredictions()
     }
 
     /// 選択だけが変わったときは、アプリによってこちらと `textDidChange` のどちらが呼ばれるか分からない
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         updateSelection()
+        updatePredictions()
     }
 
     /// 同じ欄の別の位置へカーソルが移っていたら、読みを持ち越さない（新しい位置に重ねて入るのを防ぐ）。
@@ -268,6 +276,56 @@ final class KeyboardViewController: UIInputViewController {
         alphabetNumberView.isHidden = face != .alphabetNumber
         // 開いたままの登録の一覧は持ち越さない（本体アプリで直した内容が反映されないため）
         kanaPad.closeRecall()
+        if face == .alphabet {
+            ownWords = .load()
+            // 辞書の読み込みは時間がかかることがあるので、面を出した後、打ち始める前に済ませておく
+            Task { [predictor] in _ = predictor.predictions(for: "th", own: .init()) }
+            predictedWord = nil
+            updatePredictions()
+        }
+    }
+
+    // MARK: - 英語の予測
+
+    /// 打ちかけの英単語。文を選んでいる間と、パスワード・メール・URL の欄では nil
+    private func partialEnglishWord() -> String? {
+        let proxy = textDocumentProxy
+        let keyboardType = proxy.keyboardType ?? .default
+        guard proxy.isSecureTextEntry != true, keyboardType != .emailAddress, keyboardType != .URL,
+              proxy.selectedText?.isEmpty != false else { return nil }
+        return EnglishPredictor.partialWord(before: proxy.documentContextBeforeInput ?? "",
+                                            after: proxy.documentContextAfterInput ?? "")
+    }
+
+    private func updatePredictions() {
+        guard !alphabetView.isHidden else { return }
+        let word = partialEnglishWord() ?? ""
+        guard word != predictedWord else { return }
+        predictedWord = word
+        predictionTask?.cancel()
+        guard !word.isEmpty else { return alphabetView.showPredictions([], typed: "") }
+        // 打鍵の反映を待たせないように、少し手が止まってから調べる。続けて打てば取り消す
+        predictionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, let self else { return }
+            alphabetView.showPredictions(predictor.predictions(for: word, own: ownWords), typed: word)
+        }
+    }
+
+    /// 打ちかけの語を予測に置き換えて、空白を足す
+    private func selectPrediction(_ prediction: String, typed: String) {
+        stopDeletingAll()
+        cancelEdit()
+        insertPendingRaw()
+        // 帯を作った後に文やカーソルが変わっていたら、何もしない
+        guard partialEnglishWord() == typed else { return updatePredictions() }
+        let isTest = typedWord.isEmpty ? TestTyping.isActive : typedIsTest
+        typedWord = ""
+        for _ in 0..<typed.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(prediction + " ")
+        recordTypedWords(prediction, isTest: isTest)
+        forgetLastInserted()
+        updatePredictions()
     }
 
     private func switchFace(_ face: KeyboardFace) {
@@ -349,6 +407,7 @@ final class KeyboardViewController: UIInputViewController {
             switchFace(.voice)
             if talkMode == .tap { startEditing() }
         }
+        updatePredictions()
     }
 
     private func typeKana(_ character: String) {
@@ -1105,6 +1164,7 @@ final class KeyboardViewController: UIInputViewController {
     private func deleteByKey() {
         deleteOnce()
         forgetLastInserted()
+        updatePredictions()
     }
 
     private func deleteOnce() {
@@ -1465,6 +1525,7 @@ final class KeyboardViewController: UIInputViewController {
         alphabetView.onAction = { [weak self] in self?.perform($0) }
         alphabetNumberView.onAction = { [weak self] in self?.perform($0) }
         kanaPad.onSelectCandidate = { [weak self] in self?.selectCandidate($0) }
+        alphabetView.onSelectPrediction = { [weak self] in self?.selectPrediction($0, typed: $1) }
         composer.onCorrection = { [weak self] in self?.renderCandidates(keepingPosition: true) }
         keyboardView.kanaButton.addAction(UIAction { [weak self] _ in self?.switchFace(.kana) },
                                           for: .touchUpInside)
