@@ -8,6 +8,7 @@
 - API キーらしき文字列がソースに入っていない（Windows 版の windows/ も見る）
 - サーバーで認識する API（音声が端末の外へ出る経路）が Swift に入っていない
 - キーボード拡張が認識モデルのダウンロードを始めない
+- かな漢字変換の設定が、iOS だけオンになる打ち間違い補正を切っている（評価の CLI も見る）
 - 整形・「声で直す」・固有名詞の判定のプロンプトが、評価した eval/prompts/ のファイルと同じ
 
   python3 ios/scripts/check-project.py
@@ -74,6 +75,12 @@ for path in IOS.rglob("*.swift"):
         errors.append(f"端末の外で認識しうる API があります: ios/{relative}")
     if relative.parts[0] in {"Keyboard", "Shared"} and "assetInstallationRequest" in text:
         errors.append(f"キーボード拡張でモデルをダウンロードしようとしています: ios/{relative}")
+
+# 指定しないと iOS だけオンになり、Mac の評価では気付けない（#358）
+for path in [*IOS.rglob("*.swift"), IOS.parent / "eval" / "kana" / "Sources" / "kana-bench" / "main.swift"]:
+    text = path.read_text(encoding="utf-8")
+    if text.count("ConvertRequestOptions(") != text.count("needTypoCorrection: false"):
+        errors.append(f"ConvertRequestOptions に needTypoCorrection: false がありません: {path.relative_to(IOS.parent)}")
 
 polisher = (IOS / "Shared" / "TextPolisher.swift").read_text(encoding="utf-8")
 for constant, name in {"talkPrompt": "rules", "memoPrompt": "memo", "issuePrompt": "issue",

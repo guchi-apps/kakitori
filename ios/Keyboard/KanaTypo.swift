@@ -90,6 +90,8 @@ enum KanaTypo {
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return ConvertRequestOptions(
             N_best: 10,
+            // 指定しないと iOS だけオンになり、濁点を足した読みの点数と比べて、正しい文まで直してしまう（#358）
+            needTypoCorrection: false,
             requireJapanesePrediction: true,
             requireEnglishPrediction: false,
             keyboardLanguage: .ja_JP,

@@ -53,7 +53,9 @@ func measure<T>(_ body: () throws -> T) rethrows -> (T, Double) {
 func options(zenz: URL? = nil, context: String = "") -> ConvertRequestOptions {
     let directory = FileManager.default.temporaryDirectory
     return ConvertRequestOptions(
-        N_best: 10, requireJapanesePrediction: true, requireEnglishPrediction: false, keyboardLanguage: .ja_JP,
+        // 既定が OS で違う（iOS だけオン）ので、アプリと同じ値を書く（#358）
+        N_best: 10, needTypoCorrection: false, requireJapanesePrediction: true, requireEnglishPrediction: false,
+        keyboardLanguage: .ja_JP,
         learningType: .nothing, memoryDirectoryURL: directory, sharedContainerURL: directory,
         textReplacer: .empty, specialCandidateProviders: nil,
         zenzaiMode: zenz.map {

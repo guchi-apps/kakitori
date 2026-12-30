@@ -120,3 +120,9 @@
 {"id": "plain-50", "category": "ふつう", "context": "", "input": "どようびはあいてますか", "reading": "どようびはあいてますか", "expected": "土曜日は空いてますか", "accept": ["土曜日は空いていますか"]}
 {"id": "plain-51", "category": "ふつう", "context": "", "input": "おみやげをかってかえるね", "reading": "おみやげをかってかえるね", "expected": "お土産を買って帰るね", "accept": []}
 {"id": "plain-52", "category": "ふつう", "context": "", "input": "けいたいのじゅうでんがきれそう", "reading": "けいたいのじゅうでんがきれそう", "expected": "携帯の充電が切れそう", "accept": []}
+{"id": "plain-53", "category": "ふつう", "context": "", "input": "いちばんちかい", "reading": "いちばんちかい", "expected": "一番近い", "accept": ["1番近い", "いちばん近い"]}
+{"id": "plain-54", "category": "ふつう", "context": "", "input": "いちばんちかいきーがおされる", "reading": "いちばんちかいきーがおされる", "expected": "一番近いキーが押される", "accept": ["1番近いキーが押される"]}
+{"id": "plain-55", "category": "ふつう", "context": "", "input": "ちかいみせ", "reading": "ちかいみせ", "expected": "近い店", "accept": []}
+{"id": "plain-56", "category": "ふつう", "context": "", "input": "てんきがいい", "reading": "てんきがいい", "expected": "天気がいい", "accept": ["天気が良い"]}
+{"id": "plain-57", "category": "ふつう", "context": "", "input": "かっこうがいい", "reading": "かっこうがいい", "expected": "格好がいい", "accept": ["格好が良い", "カッコウがいい"]}
+{"id": "plain-58", "category": "ふつう", "context": "", "input": "いちばんちがい", "reading": "いちばんちがい", "expected": "一番違い", "accept": ["1番違い"]}
