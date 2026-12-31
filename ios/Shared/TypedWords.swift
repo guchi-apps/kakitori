@@ -4,6 +4,7 @@ import Foundation
 ///
 /// 打った文は残さず、語と回数だけを持つ（読み・日時・打った順の前後は持たない）。
 /// この端末の App Group の中だけに置き、バックアップ対象外にする。共有ログには語を書かない。
+/// パスワードらしい並び（`isPasswordLike`）は数えず、前に保存した分も読むときに除く（#366）。
 /// 本体アプリの「入力した文を残す」がオフの間は数えない
 enum TypedWords {
     private struct Entry: Codable {
@@ -54,6 +55,10 @@ enum TypedWords {
     }
 
     private static func words(in text: String) -> [String] {
+        // 記号の前後の切れ端を拾わないように、分ける前の半角のひとかたまりで除く
+        let text = text.split(whereSeparator: { !isHalfWidth($0) || $0 == " " })
+            .filter { isPasswordLike($0) }
+            .reduce(text) { $0.replacingOccurrences(of: $1, with: " ") }
         let range = NSRange(text.startIndex..., in: text)
         return pattern.matches(in: text, range: range).compactMap { match in
             guard let found = Range(match.range, in: text) else { return nil }
@@ -65,9 +70,27 @@ enum TypedWords {
         }
     }
 
+    private static func isHalfWidth(_ character: Character) -> Bool {
+        character.asciiValue.map { (0x20...0x7E).contains($0) } ?? false
+    }
+
+    /// 前後の句読点や括弧を除いた並びが、途中に記号を持つか、英字と数字の混じる 6 文字以上。
+    /// `'` と `-` は「don't」「e-mail」のためにふつうの文字とみなし、末尾の `+` `#` は「C++」「C#」のために残す
+    private static func isPasswordLike(_ run: Substring) -> Bool {
+        let leading = ".,!?;:\"'()[]{}<>#@-"
+        let trailing = ".,!?;:\"'()[]{}<>-"
+        var core = run.drop(while: leading.contains)
+        while let last = core.last, trailing.contains(last) { core = core.dropLast() }
+        if core.count >= 6, core.contains(where: \.isLetter), core.contains(where: \.isNumber) { return true }
+        let isPlain = { (character: Character) in character.isLetter || character.isNumber || "'-".contains(character) }
+        // 後ろにも文字がある記号だけを「途中」とする
+        return core.reversed().drop { !isPlain($0) }.contains { !isPlain($0) }
+    }
+
     private static func load(from url: URL) -> [Entry] {
         guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        let entries = (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
+        return entries.filter { !isPasswordLike($0.word[...]) }
     }
 
     /// フルアクセスの無いキーボードでは App Group に届かず nil になる

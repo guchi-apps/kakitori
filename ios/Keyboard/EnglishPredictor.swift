@@ -4,15 +4,14 @@ import UIKit
 /// `UITextChecker` はメインでしか呼べないので、呼ぶ側が打鍵の合間に調べる
 @MainActor
 final class EnglishPredictor {
-    /// 先に出す自分の語（単語帳の英字の語と、よく打った英字の語）
+    /// 先に出す自分の語（単語帳の英字の語）。手で打った語は、パスワードが混じりうるので使わない（#366）
     struct OwnWords {
         var words: [String] = []
 
-        /// ファイルを読むので、打鍵のたびではなく面を出すときに読み直す
+        /// 保存先を読むので、打鍵のたびではなく面を出すときに読み直す
         static func load() -> OwnWords {
-            let typed = TypedWords.counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
             var seen = Set<String>()
-            return OwnWords(words: (WordDictionary.allWords.map(\.word) + typed)
+            return OwnWords(words: WordDictionary.allWords.map(\.word)
                 .filter { $0.allSatisfy(\.isASCII) && seen.insert($0.lowercased()).inserted })
         }
     }
