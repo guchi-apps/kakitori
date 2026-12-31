@@ -23,13 +23,13 @@ on:
 
 jobs:
   pr-repair:
-    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-pr-repair.yml@workflows/v63
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-pr-repair.yml@workflows/v64
     with:
       pr-number: ${{ inputs.pr_number }}
       mode: ${{ inputs.mode }}
       verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が無ければ先に `python3 -m pip install pyyaml`）を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
       # 上の uses: と同じタグを指定する。片方だけ上げると新しいワークフローで古いプロンプトが使われる。
-      prompts-ref: workflows/v63
+      prompts-ref: workflows/v64
     secrets: inherit
     permissions:
       contents: write
