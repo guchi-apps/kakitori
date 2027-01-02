@@ -17,6 +17,9 @@ final class AlphabetKeyboardView: UIView {
     /// 上の空きに出す「選んだ文に声で指示」
     let editButton = KeyboardView.makeEditStrip()
 
+    /// 上の空きの右端の「キーボードを隠す」。予測が出ている間は隠す（#368）
+    let hideButton = KeyboardView.makeHideButton()
+
     /// 予測の帯で押した語。`typed` はその帯を作ったときの打ちかけの語
     var onSelectPrediction: ((_ prediction: String, _ typed: String) -> Void)?
     private let predictionBar = CandidateBar()
@@ -55,6 +58,7 @@ final class AlphabetKeyboardView: UIView {
     /// 打ったとおりの語を左端に、続けて予測を出す。`typed` が空なら帯を空にする
     func showPredictions(_ words: [String], typed: String) {
         predictions = (typed, words)
+        hideButton.isHidden = !typed.isEmpty
         UIView.performWithoutAnimation {
             predictionBar.show(typed.isEmpty ? [] : ["“\(typed)”"] + words, selected: nil)
         }
@@ -127,12 +131,17 @@ final class AlphabetKeyboardView: UIView {
         }
         editButton.addAction(UIAction { [weak self] _ in self?.onAction?(.editSelection) }, for: .touchUpInside)
         addSubview(editButton)
+        addSubview(hideButton)
 
         var constraints = [
             editButton.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             editButton.heightAnchor.constraint(equalToConstant: 38),
             editButton.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
-            editButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            editButton.trailingAnchor.constraint(equalTo: hideButton.leadingAnchor),
+            hideButton.topAnchor.constraint(equalTo: editButton.topAnchor),
+            hideButton.heightAnchor.constraint(equalTo: editButton.heightAnchor),
+            hideButton.trailingAnchor.constraint(equalTo: stack.trailingAnchor),
+            hideButton.widthAnchor.constraint(equalToConstant: 60),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 50),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),

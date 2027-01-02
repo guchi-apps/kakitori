@@ -121,7 +121,7 @@ final class KeyboardViewController: UIInputViewController {
     private var wantsResume = false
     private var isOnScreen = false
     private var appearedAt = Date()
-    /// 英字で打っている途中の語と、その入力欄。区切ったところで単語帳の候補用に数える
+    /// 英字の面などで打っている途中の、空白までのひとかたまりと、その入力欄。区切ったところで単語帳の候補用に数える
     private var typedWord = ""
     private var typedDocument: UUID?
     /// 英字の面の予測（#357）。自分の語は面を出すときに読み直す
@@ -285,13 +285,25 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// パスワード・確認コードの欄。「パスワードを表示」にすると `isSecureTextEntry` は外れるので、欄の種類も見る
+    private var isPasswordField: Bool {
+        if textDocumentProxy.isSecureTextEntry == true { return true }
+        guard let type = textDocumentProxy.textContentType ?? nil else { return false }
+        return [.password, .newPassword, .oneTimeCode].contains(type)
+    }
+
+    /// 後片付け（入力中の文字の確定など）は `viewWillDisappear` がする
+    @objc private func hideTapped() {
+        dismissKeyboard()
+    }
+
     // MARK: - 英語の予測
 
     /// 打ちかけの英単語。文を選んでいる間と、パスワード・メール・URL の欄では nil
     private func partialEnglishWord() -> String? {
         let proxy = textDocumentProxy
         let keyboardType = proxy.keyboardType ?? .default
-        guard proxy.isSecureTextEntry != true, keyboardType != .emailAddress, keyboardType != .URL,
+        guard !isPasswordField, keyboardType != .emailAddress, keyboardType != .URL,
               proxy.selectedText?.isEmpty != false else { return nil }
         return EnglishPredictor.partialWord(before: proxy.documentContextBeforeInput ?? "",
                                             after: proxy.documentContextAfterInput ?? "")
@@ -320,10 +332,12 @@ final class KeyboardViewController: UIInputViewController {
         // 帯を作った後に文やカーソルが変わっていたら、何もしない
         guard partialEnglishWord() == typed else { return updatePredictions() }
         let isTest = typedWord.isEmpty ? TestTyping.isActive : typedIsTest
+        // 打ちかけの語の前に記号などが続いていれば、まとめて判定する
+        let head = typedWord.hasSuffix(typed) ? typedWord.dropLast(typed.count) : ""
         typedWord = ""
         for _ in 0..<typed.count { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(prediction + " ")
-        recordTypedWords(prediction, isTest: isTest)
+        recordTypedWords(head + prediction, isTest: isTest)
         forgetLastInserted()
         updatePredictions()
     }
@@ -418,7 +432,7 @@ final class KeyboardViewController: UIInputViewController {
         if composer.isEmpty {
             composingContextAfter = textDocumentProxy.documentContextAfterInput ?? ""
             composingIsTest = TestTyping.isActive
-            composer.setContext(textDocumentProxy.isSecureTextEntry == true
+            composer.setContext(isPasswordField
                                 ? nil : textDocumentProxy.documentContextBeforeInput ?? "")
         }
         if let committed = composer.append(character) { insertCommitted(committed) }
@@ -520,7 +534,7 @@ final class KeyboardViewController: UIInputViewController {
     /// まだ入力していない文があるときは、入力・破棄・続きを選べるように声の面で止める
     private func startFromMicKey() {
         guard phase == .idle, talkMode == .tap, session.isReady, heldDraft == nil,
-              textDocumentProxy.isSecureTextEntry != true else { return }
+              !isPasswordField else { return }
         startRecording()
     }
 
@@ -552,7 +566,7 @@ final class KeyboardViewController: UIInputViewController {
         guard wantsResume, isOnScreen, phase == .idle, session.isReady else { return }
         wantsResume = false
         // 長押しは指が離れた状態で録音できない。パスワードの欄では勝手にマイクを開かない
-        guard talkMode == .tap, textDocumentProxy.isSecureTextEntry != true,
+        guard talkMode == .tap, !isPasswordField,
               DictationDraft.current?.canResume == true else { return }
         SharedLog.add("web", "聞き取りを再開")
         startRecording()
@@ -736,7 +750,7 @@ final class KeyboardViewController: UIInputViewController {
 
     /// 選んだ文は外部へ送るので、整形を使えるときだけ、パスワードでない欄から読む
     private func readSelection() -> String? {
-        guard canPolish, composer.isEmpty, textDocumentProxy.isSecureTextEntry != true,
+        guard canPolish, composer.isEmpty, !isPasswordField,
               let text = textDocumentProxy.selectedText, !text.allSatisfy(\.isWhitespace) else { return nil }
         return text
     }
@@ -1102,7 +1116,8 @@ final class KeyboardViewController: UIInputViewController {
         stopDeletingAll()
         cancelEdit()
         insertPendingRaw()
-        let continuesWord = countsWord && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+#.-".contains($0)) }
+        // 記号で区切ると、パスワードの切れ端が語として残るので、空白か全角の文字までをまとめる（#366）
+        let continuesWord = countsWord && text.allSatisfy { $0.isASCII && !$0.isWhitespace }
         // 改行で送信されると欄が空になるので、入れる前に数える
         if !continuesWord { countTypedWord() }
         textDocumentProxy.insertText(text)
@@ -1136,7 +1151,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let before = textDocumentProxy.documentContextBeforeInput, before.hasSuffix(word) else { return }
             // 元からあった語の後ろに書き足したときは、途中の切れ端なので数えない
             if let previous = before.dropLast(word.count).last,
-               previous.isASCII, previous.isLetter || previous.isNumber { return }
+               previous.isASCII, !previous.isWhitespace { return }
         }
         recordTypedWords(word, isTest: typedIsTest)
     }
@@ -1144,7 +1159,7 @@ final class KeyboardViewController: UIInputViewController {
     /// パスワード・メールアドレス・URL の欄と、試し書きで打った語は残さない
     private func recordTypedWords(_ text: String, isTest: Bool) {
         let keyboardType = textDocumentProxy.keyboardType ?? .default
-        guard !isTest, hasFullAccess, textDocumentProxy.isSecureTextEntry != true,
+        guard !isTest, hasFullAccess, !isPasswordField,
               keyboardType != .emailAddress, keyboardType != .URL else { return }
         TypedWords.record(text)
     }
@@ -1289,6 +1304,8 @@ final class KeyboardViewController: UIInputViewController {
             renderVoice()
         }
         renderBandButtons(selecting: editable != nil && canEdit)
+        // 録音中や変換中に隠すと画面外で録音が続くので、待機中と指示の結果を出している間だけ出す
+        keyboardView.hideButton.isHidden = !(phase == .reviewing || (phase == .idle && edit == nil))
         // 帯だけを広げると、下のボタンの上下の余白がなくなる
         heightConstraint?.constant = keyboardView.preferredHeight
     }
@@ -1519,6 +1536,10 @@ final class KeyboardViewController: UIInputViewController {
                        alphabetView.globeButton,
                        alphabetNumberView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        }
+        for button in [keyboardView.hideButton, kanaPad.hideButton, numberPad.hideButton,
+                       alphabetView.hideButton, alphabetNumberView.hideButton] {
+            button.addTarget(self, action: #selector(hideTapped), for: .touchUpInside)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }
