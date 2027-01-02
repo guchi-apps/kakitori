@@ -4,7 +4,7 @@ import Foundation
 ///
 /// 打った文は残さず、語と回数だけを持つ（読み・日時・打った順の前後は持たない）。
 /// この端末の App Group の中だけに置き、バックアップ対象外にする。共有ログには語を書かない。
-/// パスワードらしい並び（`isPasswordLike`）は数えず、前に保存した分も読むときに除く（#366）。
+/// パスワードらしい並び（`isPasswordLike`）は数えず、前に保存した分も読むときにファイルから消す（#366・#372）。
 /// 本体アプリの「入力した文を残す」がオフの間は数えない
 enum TypedWords {
     private struct Entry: Codable {
@@ -35,12 +35,7 @@ enum TypedWords {
             // 先頭ほど最近打った語
             entries.insert(entry, at: 0)
         }
-        do {
-            try JSONEncoder().encode(Array(entries.prefix(limit)))
-                .write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            SharedLog.add("typed", "打った語を保存できませんでした: \(error.localizedDescription)")
-        }
+        save(Array(entries.prefix(limit)), to: url)
     }
 
     /// 語ごとの回数
@@ -90,7 +85,19 @@ enum TypedWords {
     private static func load(from url: URL) -> [Entry] {
         guard let data = try? Data(contentsOf: url) else { return [] }
         let entries = (try? JSONDecoder().decode([Entry].self, from: data)) ?? []
-        return entries.filter { !isPasswordLike($0.word[...]) }
+        let kept = entries.filter { !isPasswordLike($0.word[...]) }
+        // 次の保存を待つとファイルに残り続けるので、除いた時点で書き直す
+        if kept.count < entries.count { save(kept, to: url) }
+        return kept
+    }
+
+    private static func save(_ entries: [Entry], to url: URL) {
+        do {
+            try JSONEncoder().encode(entries)
+                .write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            SharedLog.add("typed", "打った語を保存できませんでした: \(error.localizedDescription)")
+        }
     }
 
     /// フルアクセスの無いキーボードでは App Group に届かず nil になる
