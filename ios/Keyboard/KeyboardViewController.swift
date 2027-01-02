@@ -292,6 +292,11 @@ final class KeyboardViewController: UIInputViewController {
         return [.password, .newPassword, .oneTimeCode].contains(type)
     }
 
+    /// 後片付け（入力中の文字の確定など）は `viewWillDisappear` がする
+    @objc private func hideTapped() {
+        dismissKeyboard()
+    }
+
     // MARK: - 英語の予測
 
     /// 打ちかけの英単語。文を選んでいる間と、パスワード・メール・URL の欄では nil
@@ -1299,6 +1304,8 @@ final class KeyboardViewController: UIInputViewController {
             renderVoice()
         }
         renderBandButtons(selecting: editable != nil && canEdit)
+        // 録音中や変換中に隠すと画面外で録音が続くので、待機中と指示の結果を出している間だけ出す
+        keyboardView.hideButton.isHidden = !(phase == .reviewing || (phase == .idle && edit == nil))
         // 帯だけを広げると、下のボタンの上下の余白がなくなる
         heightConstraint?.constant = keyboardView.preferredHeight
     }
@@ -1529,6 +1536,10 @@ final class KeyboardViewController: UIInputViewController {
                        alphabetView.globeButton,
                        alphabetNumberView.globeButton] {
             button.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        }
+        for button in [keyboardView.hideButton, kanaPad.hideButton, numberPad.hideButton,
+                       alphabetView.hideButton, alphabetNumberView.hideButton] {
+            button.addTarget(self, action: #selector(hideTapped), for: .touchUpInside)
         }
         kanaPad.onAction = { [weak self] in self?.perform($0) }
         numberPad.onAction = { [weak self] in self?.perform($0) }

@@ -571,6 +571,8 @@ final class FlickPadView: UIView {
     /// 帯を開いた一覧。右の列（削除・次候補・確定）を残して、ほかの場所に重ねる
     private let candidateGrid = CandidateBar(grid: true)
     private let openButton = UIButton(type: .system)
+    /// 打っていないときに、一覧を開くボタンの場所へ出す「キーボードを隠す」（#368）
+    let hideButton = KeyboardView.makeHideButton()
     private let closeButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
     /// 一覧を開いている間は隠すビュー
     private var coveredViews: [UIView] = []
@@ -610,6 +612,8 @@ final class FlickPadView: UIView {
             isComposing = composing
             candidateBar.show(texts, selected: selected, keepingPosition: keepingPosition)
             openButton.isHidden = texts.isEmpty
+            // 登録の一覧を開いている間は、帯ごと透明になる
+            hideButton.isHidden = composing || !texts.isEmpty
             if recallTexts != nil {
                 // 登録の一覧は変換候補の更新で閉じたり差し替えたりしない。打ち始めたら閉じる
                 if composing { setExpanded(false) }
@@ -735,7 +739,7 @@ final class FlickPadView: UIView {
         separator.backgroundColor = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
         openButton.addSubview(separator)
-        for view in [candidateBar, openButton] {
+        for view in [candidateBar, openButton, hideButton] {
             view.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview(view)
         }
@@ -812,7 +816,12 @@ final class FlickPadView: UIView {
             editButton.topAnchor.constraint(equalTo: bar.topAnchor),
             editButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
             editButton.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            editButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            editButton.trailingAnchor.constraint(equalTo: hideButton.leadingAnchor),
+
+            hideButton.topAnchor.constraint(equalTo: bar.topAnchor),
+            hideButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            hideButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            hideButton.widthAnchor.constraint(equalTo: rightColumn.widthAnchor),
 
             openButton.topAnchor.constraint(equalTo: bar.topAnchor),
             openButton.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
