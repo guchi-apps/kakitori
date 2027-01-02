@@ -60,6 +60,8 @@ final class KeyboardView: UIView {
     let undoButton = UIButton(configuration: .gray())
     let restoreButton = UIButton(configuration: .gray())
     let globeButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
+    /// 帯の右上の角の「キーボードを隠す」（#368）
+    let hideButton = KeyboardView.makeHideButton()
     let spaceButton = KeyboardView.makeKey(color: KeyboardView.keyColor)
     let deleteButton = DeleteKey()
     let returnButton = KeyboardView.makeKey(color: KeyboardView.functionKeyColor)
@@ -363,7 +365,15 @@ final class KeyboardView: UIView {
         ])
         buttonRow.spacing = 6
         buttonRow.alignment = .center
-        let bandContent = UIStackView(arrangedSubviews: [bandText, buttonRow])
+        // 隠すボタンは文に重ねず、幅を分ける。出していない間は文が全幅を使う
+        let textRow = UIStackView(arrangedSubviews: [bandText, hideButton])
+        textRow.spacing = 4
+        textRow.alignment = .top
+        NSLayoutConstraint.activate([
+            hideButton.widthAnchor.constraint(equalToConstant: 40),
+            hideButton.heightAnchor.constraint(equalToConstant: 32),
+        ])
+        let bandContent = UIStackView(arrangedSubviews: [textRow, buttonRow])
         bandContent.axis = .vertical
         bandContent.isLayoutMarginsRelativeArrangement = true
         bandContent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 8)
@@ -477,6 +487,16 @@ final class KeyboardView: UIView {
         }
         configuration.baseForegroundColor = .label
         return configuration
+    }
+
+    /// 全部の面の右上に置く「キーボードを隠す」。帯が空いているときだけ出す（#368）
+    static func makeHideButton() -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: "keyboard.chevron.compact.down"), for: .normal)
+        button.tintColor = .label
+        button.accessibilityLabel = "キーボードを隠す"
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
     }
 
     /// 声以外の面で文を選んだときに、キーの上に出すボタン
