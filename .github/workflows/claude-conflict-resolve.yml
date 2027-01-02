@@ -34,11 +34,11 @@ on:
 
 jobs:
   conflict-resolve:
-    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-conflict-resolve.yml@workflows/v64
+    uses: guchi-apps/issue-deck/.github/workflows/reusable-claude-conflict-resolve.yml@workflows/v65
     with:
       issue-number: ${{ inputs.issue_number }}
       verify-commands: "`python3 ios/scripts/check-project.py`（PyYAML が要る）と `ios/scripts/*.sh` の `bash -n` を実行し、問題がないことを確認する。このランナーは Linux で Swift をビルドできないので、ビルドしたとは書かない。"
-      prompts-ref: workflows/v64
+      prompts-ref: workflows/v65
     secrets: inherit
     permissions:
       contents: write
